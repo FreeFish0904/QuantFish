@@ -62,6 +62,9 @@ def build_backtest_panel(
     daily["market_type"] = _optional_source_column(daily, "market_type").to_numpy()
     daily["raw_limit_up"] = _optional_source_column(daily, "limit_up").to_numpy()
     daily["raw_limit_down"] = _optional_source_column(daily, "limit_down").to_numpy()
+    daily["raw_open"] = _optional_source_column(daily, "open").to_numpy()
+    daily["raw_high"] = _optional_source_column(daily, "high").to_numpy()
+    daily["raw_low"] = _optional_source_column(daily, "low").to_numpy()
     factors = factors.loc[:, [factor_date, factor_symbol, factor_column]].rename(
         columns={
             factor_date: "date",
@@ -82,6 +85,9 @@ def build_backtest_panel(
     rows["market_type"] = pd.to_numeric(rows["market_type"], errors="coerce")
     rows["raw_limit_up"] = pd.to_numeric(rows["raw_limit_up"], errors="coerce")
     rows["raw_limit_down"] = pd.to_numeric(rows["raw_limit_down"], errors="coerce")
+    rows["raw_open"] = _positive_price_or_nan(rows["raw_open"])
+    rows["raw_high"] = _positive_price_or_nan(rows["raw_high"])
+    rows["raw_low"] = _positive_price_or_nan(rows["raw_low"])
     rows["cumulatefwardfactor"] = pd.to_numeric(rows["cumulatefwardfactor"], errors="coerce")
 
     shares_positive = rows["dnshrtrd"] > 0
@@ -95,12 +101,18 @@ def build_backtest_panel(
     rows["front_limit_down"] = apply_front_adjustment(
         rows["raw_limit_down"], rows["cumulatefwardfactor"]
     )
+    rows["front_open"] = apply_front_adjustment(rows["raw_open"], rows["cumulatefwardfactor"])
+    rows["front_high"] = apply_front_adjustment(rows["raw_high"], rows["cumulatefwardfactor"])
+    rows["front_low"] = apply_front_adjustment(rows["raw_low"], rows["cumulatefwardfactor"])
     rows["tradable"] = valid_liquidity.map(bool).astype(object)
 
     ordered_columns = [
         "date",
         "symbol",
         "raw_close",
+        "raw_open",
+        "raw_high",
+        "raw_low",
         "raw_vwap",
         "dnvaltrd",
         "dnshrtrd",
@@ -110,6 +122,9 @@ def build_backtest_panel(
         "raw_limit_up",
         "raw_limit_down",
         "front_close",
+        "front_open",
+        "front_high",
+        "front_low",
         "front_vwap",
         "front_limit_up",
         "front_limit_down",
@@ -182,6 +197,17 @@ def _top_k_index(values: pd.Series, mode: str, top_k: int) -> set[Any]:
     )
 
 
+def _positive_price_or_nan(values: pd.Series) -> pd.Series:
+    """把缺失或非正的开高低价格标记成 NaN，不做任何修复。
+
+    停牌日在原始行情里常见 0 价，而 0 价会让后续风控（例如 ``low <= 止损价``）
+    永远判定成立，所以这里只做标记，不插值也不 clamp。
+    """
+
+    numeric = pd.to_numeric(values, errors="coerce")
+    return numeric.where(numeric > 0)
+
+
 def _find_column(df: pd.DataFrame, candidates: list[str]) -> str:
     for candidate in candidates:
         if candidate in df.columns:
@@ -237,6 +263,9 @@ def _optional_source_column(df: pd.DataFrame, normalized_name: str) -> pd.Series
             "Limitdown",
             "跌停价",
         ],
+        "open": ["open", "Open", "opnprc", "Opnprc", "OpnPrc", "开盘价"],
+        "high": ["high", "High", "hiprc", "Hiprc", "HiPrc", "最高价"],
+        "low": ["low", "Low", "loprc", "Loprc", "LoPrc", "最低价"],
     }[normalized_name]
     for candidate in candidates:
         if candidate in df.columns:

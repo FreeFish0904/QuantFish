@@ -210,12 +210,17 @@ score_proportional:
 raw_vwap    = dnvaltrd / dnshrtrd
 front_close = clsprc * cumulatefwardfactor
 front_vwap  = raw_vwap * cumulatefwardfactor
+front_open  = opnprc * cumulatefwardfactor
+front_high  = hiprc  * cumulatefwardfactor
+front_low   = loprc  * cumulatefwardfactor
 ```
 
 其中：
 
 - `front_close` 是**官方结算价**（mark price）。
 - `front_vwap` 是**官方执行价**（execution price）。
+- `front_open` / `front_high` / `front_low` 目前**只进入回测面板、不参与定价**：本期成交仍按 `front_vwap`、结算仍按 `front_close`，所以它们不会改变你的收益、回撤或换手率。它们是为后续“自定义止损/止盈”“跳空成交敏感性”预留的输入。
+- 开高低价缺失或 ≤0（停牌日原始行情常见 0 价）时，平台统一记为**缺失**，不做插值也不做修补，避免把“没有成交”误判成“价格跌到 0”。
 
 平台默认的成交模型是：
 
@@ -436,6 +441,7 @@ Learning 和 Hidden 用的引擎一模一样，只是数据和时间不同。看
 - `longshort` 去均值后按绝对值和归一化；`longonly` 截断负数后按总和归一化。
 - `top_k` 限制持仓数量，`group_count` 只影响分组图。
 - 官方价格只有前复权：`front_close = clsprc * cumulatefwardfactor`，`front_vwap = (dnvaltrd / dnshrtrd) * cumulatefwardfactor`。
+- 回测面板同时保留 `raw_open/high/low` 与 `front_open/high/low`：raw 用于核对原始行情，front 用于计算；两套开高低价目前只做数据准备，不影响任何指标。
 - 日收益 = 隔夜段（close→VWAP）+ 日内段（VWAP→close）− 交易成本。
 - 交易成本、涨跌停、流动性、不可交易状态都会限制最终成交。
 - 指标基于评分期日收益计算，年化按 252 个交易日。

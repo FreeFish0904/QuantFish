@@ -11,7 +11,9 @@ import pandas as pd
 from quantfish.backtest.panel import BacktestPanel, build_backtest_panel
 from quantfish.data import DataBundle
 
-PANEL_CACHE_SCHEMA_VERSION = 2
+# Bump whenever the panel schema or the price derivation changes so stale parquet
+# caches are never reused. v3 added the raw/front open, high and low columns.
+PANEL_CACHE_SCHEMA_VERSION = 3
 PANEL_CACHE_DIR = ".quantfish-cache/backtest-panels"
 
 

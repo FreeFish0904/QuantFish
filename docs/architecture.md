@@ -40,6 +40,9 @@ and the compiled frontend from `frontend/dist`.
    panel (`backtest/panel.py`, cached in `backtest/panel_cache.py`), runs the
    simulator and writes artifacts into `runs/web_platform/reports/<id>/`
    (`summary.csv`, `graph_data.json`, `report.pdf`).
+   The panel carries raw and front-adjusted close, VWAP, open, high and low
+   (`front_*` reserved for risk controls; only `front_vwap`/`front_close`
+   drive execution and marking).
 4. Progress is exposed through the submission status endpoints; the frontend
    polls until the status becomes `completed`, then renders metrics, charts and
    download links.

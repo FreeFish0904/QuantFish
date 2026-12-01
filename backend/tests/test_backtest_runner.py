@@ -1447,3 +1447,47 @@ def test_write_backtest_report_persists_required_artifacts(tmp_path: Path) -> No
         "2023-01-04",
     ]
     assert diagnostics["scoring_dates"] == ["2023-01-03", "2023-01-04"]
+
+
+def test_run_student_backtest_is_unchanged_when_ohlc_source_columns_are_present(
+    tmp_path: Path,
+) -> None:
+    plain_root = tmp_path / "release_plain"
+    ohlc_root = tmp_path / "release_ohlc"
+    _write_release(plain_root)
+    _write_release(ohlc_root)
+    path = ohlc_root / "distribute" / "stock" / "daily_returns.parquet"
+    rows = pd.read_parquet(path)
+    rows["Opnprc"] = rows["Clsprc"] * 0.99
+    rows["Hiprc"] = rows["Clsprc"] * 1.01
+    rows["Loprc"] = rows["Clsprc"] * 0.98
+    rows.to_parquet(path, index=False)
+    config = {
+        "backtest": {
+            "data_start": "2023-01-02",
+            "scoring_start": "2023-01-03",
+            "scoring_end": "2023-01-04",
+            "capital": 1_000_000,
+            "group_count": 2,
+        },
+        "execution": {"max_participation_rate": 1.0, "max_position_weight": 1.0},
+    }
+    strategy = _write_strategy(tmp_path / "student_strategy.py")
+
+    plain = run_student_backtest(strategy, plain_root, config)
+    extended = run_student_backtest(strategy, ohlc_root, config)
+
+    pd.testing.assert_frame_equal(plain.summary, extended.summary)
+    pd.testing.assert_frame_equal(plain.daily, extended.daily)
+    pd.testing.assert_frame_equal(plain.daily_returns, extended.daily_returns)
+    pd.testing.assert_frame_equal(plain.net_value, extended.net_value)
+    pd.testing.assert_frame_equal(plain.positions, extended.positions)
+    pd.testing.assert_frame_equal(plain.turnover, extended.turnover)
+    pd.testing.assert_frame_equal(plain.group_returns, extended.group_returns)
+    pd.testing.assert_frame_equal(plain.group_daily_returns, extended.group_daily_returns)
+    pd.testing.assert_frame_equal(plain.performance_by_year, extended.performance_by_year)
+    assert plain.graph_data == extended.graph_data
+    # diagnostics carries the release path, which differs by construction.
+    assert {k: v for k, v in plain.diagnostics.items() if k != "data_root"} == {
+        k: v for k, v in extended.diagnostics.items() if k != "data_root"
+    }

@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -100,6 +103,75 @@ def test_panel_cache_rebuilds_corrupt_cached_panel(tmp_path: Path) -> None:
 
     assert rebuilt.status == "rebuilt"
     assert not rebuilt.panel.rows.empty
+
+
+def test_panel_cache_roundtrips_ohlc_columns(tmp_path: Path) -> None:
+    data_root = tmp_path / "release"
+    _write_release(data_root)
+    path = data_root / "distribute" / "stock" / "daily_returns.parquet"
+    rows = pd.read_parquet(path)
+    rows["Opnprc"] = rows["Clsprc"] - 0.5
+    rows["Hiprc"] = rows["Clsprc"] + 0.5
+    rows["Loprc"] = 0.0
+    rows.to_parquet(path, index=False)
+    bundle = DataBundle(data_root, allowed_market_types=(1, 4))
+
+    first = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+    second = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+
+    assert first.status == "rebuilt"
+    assert second.status == "hit"
+    pd.testing.assert_frame_equal(first.panel.rows, second.panel.rows)
+    cached = second.panel.rows.loc[second.panel.rows["symbol"] == "000001"].iloc[0]
+    assert cached["front_open"] == 19.0
+    assert cached["front_high"] == 21.0
+    assert pd.isna(cached["raw_low"])
+    assert pd.isna(cached["front_low"])
+    assert second.panel.rows[["front_open", "front_high", "front_low"]].dtypes.astype(
+        str
+    ).tolist() == ["float64", "float64", "float64"]
+
+
+def test_panel_cache_key_changes_when_schema_version_bumps(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    data_root = tmp_path / "release"
+    _write_release(data_root)
+    bundle = DataBundle(data_root, allowed_market_types=(1, 4))
+
+    current = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+    monkeypatch.setattr(
+        panel_cache,
+        "PANEL_CACHE_SCHEMA_VERSION",
+        panel_cache.PANEL_CACHE_SCHEMA_VERSION + 1,
+    )
+    bumped = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+
+    assert current.status == "rebuilt"
+    assert bumped.status == "rebuilt"
+    assert bumped.panel_path != current.panel_path
+    assert current.panel_path.exists()
+    assert bumped.panel_path.exists()
+
+
+def test_panel_cache_rejects_metadata_from_older_schema(tmp_path: Path) -> None:
+    data_root = tmp_path / "release"
+    _write_release(data_root)
+    bundle = DataBundle(data_root, allowed_market_types=(1, 4))
+    first = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+    metadata = json.loads(first.metadata_path.read_text(encoding="utf-8"))
+    metadata["schema_version"] = panel_cache.PANEL_CACHE_SCHEMA_VERSION - 1
+    first.metadata_path.write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    rebuilt = load_or_build_backtest_panel(bundle, RETURNS_DATASET, ADJ_FACTOR_DATASET)
+
+    assert rebuilt.status == "rebuilt"
+    refreshed = json.loads(rebuilt.metadata_path.read_text(encoding="utf-8"))
+    assert refreshed["schema_version"] == panel_cache.PANEL_CACHE_SCHEMA_VERSION
 
 
 def _write_release(root: Path) -> None:

@@ -144,6 +144,222 @@ def test_panel_preserves_market_and_official_price_limit_fields() -> None:
     assert row["front_limit_down"] == 13.34
 
 
+def test_panel_exposes_ohlc_columns_in_contract_order() -> None:
+    daily_returns = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "Clsprc": 10.0,
+                "Opnprc": 9.5,
+                "Hiprc": 10.5,
+                "Loprc": 9.0,
+                "Dnshrtrd": 100.0,
+                "Dnvaltrd": 1_000.0,
+            },
+        ]
+    )
+    adj_factor = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "cumulatefwardfactor": 2.0,
+            },
+        ]
+    )
+
+    rows = build_backtest_panel(daily_returns, adj_factor).rows
+
+    assert list(rows.columns) == [
+        "date",
+        "symbol",
+        "raw_close",
+        "raw_open",
+        "raw_high",
+        "raw_low",
+        "raw_vwap",
+        "dnvaltrd",
+        "dnshrtrd",
+        "trading_status",
+        "limit_status",
+        "market_type",
+        "raw_limit_up",
+        "raw_limit_down",
+        "front_close",
+        "front_open",
+        "front_high",
+        "front_low",
+        "front_vwap",
+        "front_limit_up",
+        "front_limit_down",
+        "cumulatefwardfactor",
+        "tradable",
+    ]
+
+
+def test_panel_front_adjusts_ohlc_with_the_forward_factor() -> None:
+    daily_returns = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "Clsprc": 10.0,
+                "Opnprc": 9.5,
+                "Hiprc": 10.5,
+                "Loprc": 9.0,
+                "Dnshrtrd": 100.0,
+                "Dnvaltrd": 1_000.0,
+            },
+        ]
+    )
+    adj_factor = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "cumulatefwardfactor": 2.0,
+            },
+        ]
+    )
+
+    row = build_backtest_panel(daily_returns, adj_factor).rows.iloc[0]
+
+    assert row["raw_open"] == 9.5
+    assert row["raw_high"] == 10.5
+    assert row["raw_low"] == 9.0
+    assert row["front_open"] == 19.0
+    assert row["front_high"] == 21.0
+    assert row["front_low"] == 18.0
+    assert row["front_close"] == 20.0
+    assert row["front_low"] <= min(row["front_open"], row["front_close"])
+    assert max(row["front_open"], row["front_close"]) <= row["front_high"]
+
+
+def test_panel_marks_missing_and_non_positive_ohlc_as_nan() -> None:
+    daily_returns = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "Clsprc": 10.0,
+                "Opnprc": 0.0,
+                "Hiprc": None,
+                "Loprc": -1.0,
+                "Dnshrtrd": 100.0,
+                "Dnvaltrd": 1_000.0,
+            },
+        ]
+    )
+    adj_factor = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "cumulatefwardfactor": 2.0,
+            },
+        ]
+    )
+
+    row = build_backtest_panel(daily_returns, adj_factor).rows.iloc[0]
+
+    ohlc_columns = ("raw_open", "raw_high", "raw_low", "front_open", "front_high", "front_low")
+    for column in ohlc_columns:
+        assert math.isnan(row[column]), column
+    assert row["front_close"] == 20.0
+
+
+def test_panel_without_ohlc_source_columns_keeps_existing_outputs_identical() -> None:
+    records = [
+        {
+            "TradingDate": "2023-01-03",
+            "Symbol": "000001",
+            "Clsprc": 10.0,
+            "Dnshrtrd": 100.0,
+            "Dnvaltrd": 1_000.0,
+        },
+        {
+            "TradingDate": "2023-01-03",
+            "Symbol": "000002",
+            "Clsprc": 20.0,
+            "Dnshrtrd": 0.0,
+            "Dnvaltrd": 0.0,
+        },
+        {
+            "TradingDate": "2023-01-04",
+            "Symbol": "000001",
+            "Clsprc": 11.0,
+            "Dnshrtrd": 100.0,
+            "Dnvaltrd": 1_100.0,
+        },
+    ]
+    adj_factor = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "cumulatefwardfactor": 2.0,
+            },
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000002",
+                "cumulatefwardfactor": 3.0,
+            },
+        ]
+    )
+    ohlc_columns = ["raw_open", "raw_high", "raw_low", "front_open", "front_high", "front_low"]
+
+    plain = build_backtest_panel(pd.DataFrame(records), adj_factor).rows
+    with_ohlc = build_backtest_panel(
+        pd.DataFrame(records).assign(
+            Opnprc=[9.5, 19.0, 10.5],
+            Hiprc=[10.5, 21.0, 11.5],
+            Loprc=[9.0, 18.0, 10.0],
+        ),
+        adj_factor,
+    ).rows
+
+    assert plain.loc[:, ohlc_columns].isna().all().all()
+    pd.testing.assert_frame_equal(
+        plain.drop(columns=ohlc_columns),
+        with_ohlc.drop(columns=ohlc_columns),
+    )
+    assert with_ohlc.loc[:, "front_high"].tolist() == [21.0, 63.0, 23.0]
+
+
+def test_panel_accepts_ohlc_column_name_variants() -> None:
+    adj_factor = pd.DataFrame(
+        [
+            {
+                "TradingDate": "2023-01-03",
+                "Symbol": "000001",
+                "cumulatefwardfactor": 2.0,
+            },
+        ]
+    )
+    base = {
+        "TradingDate": "2023-01-03",
+        "Symbol": "000001",
+        "Clsprc": 10.0,
+        "Dnshrtrd": 100.0,
+        "Dnvaltrd": 1_000.0,
+    }
+
+    for open_name, high_name, low_name in (
+        ("opnprc", "hiprc", "loprc"),
+        ("Opnprc", "Hiprc", "Loprc"),
+        ("OpnPrc", "HiPrc", "LoPrc"),
+        ("Open", "High", "Low"),
+    ):
+        daily_returns = pd.DataFrame([{**base, open_name: 9.5, high_name: 10.5, low_name: 9.0}])
+
+        row = build_backtest_panel(daily_returns, adj_factor).rows.iloc[0]
+
+        assert row["front_open"] == 19.0, (open_name, high_name, low_name)
+        assert row["front_high"] == 21.0, (open_name, high_name, low_name)
+        assert row["front_low"] == 18.0, (open_name, high_name, low_name)
+
+
 def test_panel_asof_fills_forward_factors_and_normalizes_stock_codes() -> None:
     daily_returns = pd.DataFrame(
         [

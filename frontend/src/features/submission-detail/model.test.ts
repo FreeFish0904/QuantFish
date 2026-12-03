@@ -426,6 +426,39 @@ describe("toSubmissionDetailModel", () => {
     expect(model.metricRows.find((row) => row.metric === "Custom Metric")?.note).toBe("");
   });
 
+  it("formats cost and attribution metrics as percentages with their own notes", () => {
+    const summary = backendDetail.artifacts.summary as Record<string, unknown>;
+    const model = toSubmissionDetailModel({
+      ...backendDetail,
+      artifacts: {
+        ...backendDetail.artifacts,
+        summary: {
+          ...summary,
+          gross_total_return: 0.42,
+          close_to_vwap_total_return: 0.3,
+          vwap_to_close_total_return: 0.12,
+          total_commission_cost: 0.015,
+          total_slippage_cost: 0.03,
+          total_stamp_duty_cost: 0.015,
+          total_transaction_cost: 0.06,
+          annualized_transaction_cost: 0.125
+        }
+      }
+    });
+
+    const row = (metric: string) => model.metricRows.find((entry) => entry.metric === metric);
+
+    expect(row("Gross Return (before cost)")?.value).toBe("42.00%");
+    expect(row("Gross Return (before cost)")?.note).toBe("Before cost");
+    expect(row("Close → VWAP Return")?.value).toBe("30.00%");
+    expect(row("VWAP → Close Return")?.note).toBe("Intraday leg");
+    expect(row("Total Commission Cost")?.value).toBe("1.50%");
+    expect(row("Total Slippage Cost")?.note).toBe("Both directions");
+    expect(row("Total Stamp Duty Cost")?.note).toBe("Sell side only");
+    expect(row("Total Transaction Cost")?.value).toBe("6.00%");
+    expect(row("Annualized Transaction Cost")?.value).toBe("12.50%");
+  });
+
   it("labels active total return as Alpha and beta with metric help keys", () => {
     const summary = backendDetail.artifacts.summary as Record<string, unknown>;
     const model = toSubmissionDetailModel({

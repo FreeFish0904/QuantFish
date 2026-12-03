@@ -164,7 +164,19 @@ function buildKpiCards(metrics: Record<string, number>): KpiCard[] {
   ];
 }
 
-const PERCENT_METRICS = new Set(["cagr", "compounded_total_return", "volatility"]);
+const PERCENT_METRICS = new Set([
+  "cagr",
+  "compounded_total_return",
+  "volatility",
+  "gross_total_return",
+  "close_to_vwap_total_return",
+  "vwap_to_close_total_return",
+  "total_commission_cost",
+  "total_slippage_cost",
+  "total_stamp_duty_cost",
+  "total_transaction_cost",
+  "annualized_transaction_cost"
+]);
 
 function formatMetricRowValue(metric: string, value: number | null | undefined): string {
   if (metric === "max_drawdown" || metric === "compounded_max_drawdown") {
@@ -182,7 +194,10 @@ function formatMetricRowName(metric: string): string {
     beta: "Beta",
     cagr: "CAGR",
     t_stat: "t-stat",
-    t_stat_p_value: "t-stat p-value"
+    t_stat_p_value: "t-stat p-value",
+    gross_total_return: "Gross Return (before cost)",
+    close_to_vwap_total_return: "Close → VWAP Return",
+    vwap_to_close_total_return: "VWAP → Close Return"
   };
   return displayNames[metric] ?? metric.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
@@ -240,7 +255,15 @@ function buildMetricRows(metrics: Record<string, number>, summary: Record<string
     volatility: "Annualized stdev",
     sortino: "Downside risk-adjusted",
     t_stat: "Mean / standard error",
-    t_stat_p_value: "Normal approx."
+    t_stat_p_value: "Normal approx.",
+    gross_total_return: "Before cost",
+    close_to_vwap_total_return: "Overnight + opening",
+    vwap_to_close_total_return: "Intraday leg",
+    total_commission_cost: "Both directions",
+    total_slippage_cost: "Both directions",
+    total_stamp_duty_cost: "Sell side only",
+    total_transaction_cost: "All three components",
+    annualized_transaction_cost: "Per year"
   };
 
   return Object.entries(source)

@@ -101,7 +101,11 @@ runtime/bin/python run_learning_backtest.py --strategy generate_signals.py --out
   0.123456       1.234567   ...      0.123456           123
 ```
 
-同时 `output/local_run/` 文件夹里会出现 `summary.csv`、`graph_data.json` 等文件。
+同时 `output/local_run/` 文件夹里会出现 `summary.csv`、`graph_data.json`、`daily_attribution.parquet` 等文件。
+其中 `summary.csv` 除了收益指标，还会报告扣成本前的 `gross_total_return`、三项交易成本
+（`total_commission_cost` / `total_slippage_cost` / `total_stamp_duty_cost`）以及
+`total_transaction_cost`；`daily_attribution.parquet` 是同一批数字的逐日版本，可以用
+`pandas.read_parquet` 打开，核对 `gross_total_return − total_transaction_cost` 是否等于净收益。
 
 ### 4.（可选）画图
 
@@ -109,7 +113,10 @@ runtime/bin/python run_learning_backtest.py --strategy generate_signals.py --out
 runtime/bin/python plot_results.py --report output/local_run
 ```
 
-运行后会在 `output/local_run/equity_metrics.png` 生成一张图。
+运行后会在 `output/local_run/equity_metrics.png` 生成一张 2×3 的图：收益曲线、回撤、换手、
+Alpha、逐日交易成本拆分，以及扣成本前后的累计收益对比。终端还会打印这次回测的成本合计与
+毛收益/净收益，方便和 `summary.csv` 对账。如果报告目录里是旧版本生成的结果（没有
+`daily_attribution.parquet`），脚本会打印提示而不是报错。
 
 ---
 

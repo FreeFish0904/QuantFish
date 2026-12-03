@@ -8,6 +8,8 @@ from quantfish.backtest import BacktestPanel, run_student_backtest, runner
 from quantfish.backtest.excess import MIN_EXCESS_OBSERVATIONS
 from quantfish.backtest.report_writer import write_backtest_report
 from quantfish.backtest.runner import (
+    ATTRIBUTION_COLUMNS,
+    EXPOSURE_COLUMNS,
     BacktestResult,
     _benchmark_relative_summary,
     _calculate_group_returns,
@@ -1422,6 +1424,8 @@ def test_write_backtest_report_persists_required_artifacts(tmp_path: Path) -> No
         "net_value.parquet",
         "turnover.parquet",
         "group_daily_returns.parquet",
+        "daily_attribution.parquet",
+        "daily_exposure.parquet",
         "performance_by_year.csv",
         "graph_data.json",
         "diagnostics.json",
@@ -1447,6 +1451,98 @@ def test_write_backtest_report_persists_required_artifacts(tmp_path: Path) -> No
         "2023-01-04",
     ]
     assert diagnostics["scoring_dates"] == ["2023-01-03", "2023-01-04"]
+
+
+def test_attribution_frames_are_backward_safe_for_thin_daily_frames() -> None:
+    daily = pd.DataFrame({"date": pd.to_datetime(["2023-01-03", "2023-01-04"])})
+
+    attribution = runner._daily_attribution_frame(daily)
+    exposure = runner._daily_exposure_frame(daily)
+
+    assert attribution.columns.tolist() == list(ATTRIBUTION_COLUMNS)
+    assert exposure.columns.tolist() == list(EXPOSURE_COLUMNS)
+    assert attribution["portfolio_return"].tolist() == [0.0, 0.0]
+    assert runner._daily_attribution_frame(pd.DataFrame()).columns.tolist() == list(
+        ATTRIBUTION_COLUMNS
+    )
+    assert runner._cost_attribution_summary(pd.DataFrame()) == {}
+
+
+def test_run_student_backtest_reports_cost_and_attribution(tmp_path: Path) -> None:
+    data_root = tmp_path / "release"
+    _write_release(data_root)
+
+    result = run_student_backtest(
+        _write_strategy(tmp_path / "student_strategy.py"),
+        data_root,
+        {
+            "backtest": {
+                "data_start": "2023-01-02",
+                "scoring_start": "2023-01-03",
+                "scoring_end": "2023-01-04",
+                "capital": 1_000_000,
+                "group_count": 2,
+            },
+            "execution": {
+                "commission_rate": 0.0003,
+                "slippage_rate": 0.0005,
+                "sell_stamp_duty_rate": 0.0005,
+                "max_participation_rate": 1.0,
+                "min_listing_days": 0,
+            },
+        },
+    )
+
+    attribution = result.daily_attribution
+    exposure = result.daily_exposure
+    summary = result.summary.iloc[0].to_dict()
+
+    assert attribution.columns.tolist() == list(ATTRIBUTION_COLUMNS)
+    assert exposure.columns.tolist() == list(EXPOSURE_COLUMNS)
+    assert len(attribution) == len(exposure) == summary["trading_days"] == 2
+
+    # Every row reconciles on its own terms: legs add up to the gross return and the
+    # cost split adds up to the authoritative total.
+    assert attribution["gross_return"].tolist() == pytest.approx(
+        (attribution["long_return"] + attribution["short_return"]).tolist()
+    )
+    assert attribution["portfolio_return"].tolist() == pytest.approx(
+        (attribution["gross_return"] - attribution["transaction_cost"]).tolist()
+    )
+    assert attribution["transaction_cost"].tolist() == pytest.approx(
+        (
+            attribution["commission_cost"]
+            + attribution["slippage_cost"]
+            + attribution["stamp_duty_cost"]
+        ).tolist()
+    )
+    assert attribution["transaction_cost"].sum() > 0
+
+    # Summary carries the same totals, expressed as return fractions of capital.
+    assert summary["total_transaction_cost"] == pytest.approx(attribution["transaction_cost"].sum())
+    assert summary["total_commission_cost"] == pytest.approx(attribution["commission_cost"].sum())
+    assert summary["total_slippage_cost"] == pytest.approx(attribution["slippage_cost"].sum())
+    assert summary["total_stamp_duty_cost"] == pytest.approx(attribution["stamp_duty_cost"].sum())
+    assert summary["gross_total_return"] == pytest.approx(attribution["gross_return"].sum())
+    assert summary["annualized_transaction_cost"] == pytest.approx(
+        summary["total_transaction_cost"] * 252 / 2
+    )
+    assert summary["close_to_vwap_total_return"] + summary["vwap_to_close_total_return"] == (
+        pytest.approx(summary["gross_total_return"])
+    )
+    assert summary["gross_total_return"] - summary["total_transaction_cost"] == pytest.approx(
+        summary["raw_total_return"]
+    )
+
+    # Exposure book: gross is long + |short|, net is long + short.
+    assert exposure["gross_exposure"].tolist() == pytest.approx(
+        (exposure["long_exposure"].abs() + exposure["short_exposure"].abs()).tolist()
+    )
+    assert exposure["net_exposure"].tolist() == pytest.approx(
+        (exposure["long_exposure"] + exposure["short_exposure"]).tolist()
+    )
+    assert exposure["position_count"].dtype.kind == "i"
+    assert exposure["stale_position_count"].dtype.kind == "i"
 
 
 def test_run_student_backtest_is_unchanged_when_ohlc_source_columns_are_present(

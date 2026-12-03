@@ -225,6 +225,8 @@ def run_student_backtest(
         :, ["date", "net_value"]
     ]
     turnover = scoring_result.daily.loc[:, ["date", "turnover"]].copy()
+    daily_attribution = _daily_attribution_frame(scoring_result.daily)
+    daily_exposure = _daily_exposure_frame(scoring_result.daily)
     group_daily_returns = scoring_result.group_returns.rename(columns={"return": "daily_return"})
     performance_by_year = build_yearly_performance_table(
         scoring_result,
@@ -239,6 +241,8 @@ def run_student_backtest(
         min_observations=MIN_EXCESS_OBSERVATIONS,
     )
     for key, value in benchmark_relative_summary.items():
+        summary.loc[0, key] = value
+    for key, value in _cost_attribution_summary(scoring_result.daily).items():
         summary.loc[0, key] = value
     graph_data = build_backtest_graph_data(
         scoring_result,
@@ -349,6 +353,8 @@ def run_student_backtest(
         turnover=turnover,
         group_daily_returns=group_daily_returns,
         performance_by_year=performance_by_year,
+        daily_attribution=daily_attribution,
+        daily_exposure=daily_exposure,
         graph_data=graph_data,
         diagnostics=diagnostics,
     )
@@ -775,6 +781,118 @@ def _benchmark_relative_summary(
         "min_observations": min_observations,
     }
     return relative.summary_fields(), status
+
+
+ATTRIBUTION_COLUMNS = (
+    "date",
+    "close_to_vwap_return",
+    "vwap_to_close_return",
+    "long_return",
+    "short_return",
+    "gross_return",
+    "commission_cost",
+    "slippage_cost",
+    "stamp_duty_cost",
+    "transaction_cost",
+    "portfolio_return",
+    "turnover",
+    "buy_turnover",
+    "sell_turnover",
+)
+
+EXPOSURE_COLUMNS = (
+    "date",
+    "long_exposure",
+    "short_exposure",
+    "gross_exposure",
+    "net_exposure",
+    "position_count",
+    "stale_position_count",
+    "stale_gross_exposure",
+)
+
+
+def _numeric_column(daily: pd.DataFrame, column: str) -> pd.Series:
+    """``daily[column]`` as finite floats, zeros when the column is missing."""
+
+    if column not in daily.columns:
+        return pd.Series(0.0, index=daily.index, dtype=float)
+    return pd.to_numeric(daily[column], errors="coerce").fillna(0.0).astype(float)
+
+
+def _gross_return_column(daily: pd.DataFrame) -> pd.Series:
+    """Daily return before trading costs, rebuilt from the two legs."""
+
+    return _numeric_column(daily, "long_return") + _numeric_column(daily, "short_return")
+
+
+def _daily_attribution_frame(daily: pd.DataFrame) -> pd.DataFrame:
+    """Day-by-day decomposition of the raw portfolio return.
+
+    One row per scored day, so a student can reconcile
+    ``portfolio_return = long_return + short_return - transaction_cost`` and split the
+    cost into commission / slippage / stamp duty without re-running the engine. The
+    values are the engine's own numbers (no re-derivation), which keeps the artifact
+    consistent with ``summary.csv`` and the PDF report.
+    """
+
+    if daily is None or daily.empty or "date" not in daily.columns:
+        return pd.DataFrame(columns=list(ATTRIBUTION_COLUMNS))
+    frame = pd.DataFrame({"date": pd.to_datetime(daily["date"]).dt.normalize()})
+    for column in ATTRIBUTION_COLUMNS[1:]:
+        frame[column] = _numeric_column(daily, column).to_numpy(dtype=float)
+    frame["gross_return"] = _gross_return_column(daily).to_numpy(dtype=float)
+    if "portfolio_return" in daily.columns:
+        frame["portfolio_return"] = _numeric_column(daily, "portfolio_return").to_numpy(dtype=float)
+    else:
+        frame["portfolio_return"] = frame["gross_return"] - frame["transaction_cost"]
+    return frame.loc[:, list(ATTRIBUTION_COLUMNS)]
+
+
+def _daily_exposure_frame(daily: pd.DataFrame) -> pd.DataFrame:
+    """Day-by-day exposure book, so the exposure chart has a spreadsheet twin."""
+
+    if daily is None or daily.empty or "date" not in daily.columns:
+        return pd.DataFrame(columns=list(EXPOSURE_COLUMNS))
+    frame = pd.DataFrame({"date": pd.to_datetime(daily["date"]).dt.normalize()})
+    for column in EXPOSURE_COLUMNS[1:]:
+        frame[column] = _numeric_column(daily, column).to_numpy(dtype=float)
+    frame["position_count"] = frame["position_count"].round().astype(int)
+    frame["stale_position_count"] = frame["stale_position_count"].round().astype(int)
+    return frame.loc[:, list(EXPOSURE_COLUMNS)]
+
+
+def _cost_attribution_summary(daily: pd.DataFrame) -> dict[str, float]:
+    """Cost and attribution totals over the scored window, in return units.
+
+    ``gross_total_return - total_transaction_cost`` is the raw portfolio return of the
+    scored window: identical to ``all_return`` in long-short mode, and the counterpart
+    of ``raw_total_return`` in long-only mode (where the scored series is the
+    beta-adjusted active return instead).
+    """
+
+    if daily is None or daily.empty:
+        return {}
+    days = len(daily)
+    summary: dict[str, float] = {}
+    for key, column in (
+        ("total_commission_cost", "commission_cost"),
+        ("total_slippage_cost", "slippage_cost"),
+        ("total_stamp_duty_cost", "stamp_duty_cost"),
+    ):
+        if column in daily.columns:
+            summary[key] = float(_numeric_column(daily, column).sum())
+    total_cost = float(_numeric_column(daily, "transaction_cost").sum())
+    summary["total_transaction_cost"] = total_cost
+    summary["annualized_transaction_cost"] = total_cost * TRADING_DAYS_PER_YEAR / days
+    summary["gross_total_return"] = float(_gross_return_column(daily).sum())
+    summary["close_to_vwap_total_return"] = float(
+        _numeric_column(daily, "close_to_vwap_return").sum()
+    )
+    summary["vwap_to_close_total_return"] = float(
+        _numeric_column(daily, "vwap_to_close_return").sum()
+    )
+    return summary
 
 
 def _public_daily_returns(daily: pd.DataFrame, *, return_column: str) -> pd.DataFrame:

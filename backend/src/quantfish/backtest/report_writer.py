@@ -19,6 +19,8 @@ def write_backtest_report(result: BacktestResult, output_dir: Path | str) -> lis
         _write_parquet(output_path / "net_value.parquet", result.net_value),
         _write_parquet(output_path / "turnover.parquet", result.turnover),
         _write_parquet(output_path / "group_daily_returns.parquet", result.group_daily_returns),
+        _write_parquet(output_path / "daily_attribution.parquet", result.daily_attribution),
+        _write_parquet(output_path / "daily_exposure.parquet", result.daily_exposure),
         _write_csv(output_path / "performance_by_year.csv", result.performance_by_year),
         _write_json(output_path / "graph_data.json", result.graph_data),
         _write_json(output_path / "diagnostics.json", result.diagnostics),

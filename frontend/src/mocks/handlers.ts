@@ -215,6 +215,7 @@ const submissionDetailSample: SubmissionDetail = {
   fingerprints: { file: "sha256:abc123" },
   original_filename: "strategy.py",
   pdf_report_available: true,
+  attribution_available: true,
   score_breakdown: [
     {
       key: "sharpe",

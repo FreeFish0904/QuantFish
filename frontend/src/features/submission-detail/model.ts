@@ -79,6 +79,7 @@ export type SubmissionDetailModel = {
   performanceRows: PerformanceRow[];
   tradeSummaryRows: TradeSummaryRow[];
   pdfReportAvailable: boolean;
+  attributionAvailable: boolean;
 };
 
 export type SubmissionDetailDisplay = {
@@ -498,7 +499,8 @@ export function toSubmissionDetailModel(backendDetail: BackendSubmissionDetail):
     benchmarkRelativeRows: buildBenchmarkRelativeRows(metrics, summary),
     performanceRows: buildPerformanceRows(backendDetail.performance_table),
     tradeSummaryRows: buildTradeSummaryRows(summary),
-    pdfReportAvailable: backendDetail.pdf_report_available ?? false
+    pdfReportAvailable: backendDetail.pdf_report_available ?? false,
+    attributionAvailable: backendDetail.attribution_available ?? false
   };
 }
 

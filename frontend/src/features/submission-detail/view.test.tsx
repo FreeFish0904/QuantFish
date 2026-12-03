@@ -65,6 +65,7 @@ const backendDetail: BackendSubmissionDetail = {
   },
   original_filename: "strategy.py",
   pdf_report_available: true,
+  attribution_available: true,
   metrics: {
     total_return: 0.184,
     annual_return: 0.52,
@@ -288,6 +289,31 @@ describe("SubmissionDetailView", () => {
     expect(screen.queryByText(/clamp\(0\.120 \/ 0\.300, 0, 1\) × 50\.000/)).not.toBeInTheDocument();
     expect(screen.getAllByText("Win Rate").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Sharpe").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("links the cost attribution csv for reports that carry the table", async () => {
+    vi.spyOn(api, "fetchSubmissionDetail").mockResolvedValue(backendDetail);
+
+    render(<SubmissionDetailView />, { wrapper: Wrapper });
+
+    const link = await screen.findByRole("link", { name: /cost attribution csv/i });
+
+    expect(link).toHaveAttribute("href", "/api/submissions/sub-1/attribution");
+  });
+
+  it("hides the cost attribution csv for reports that predate the table", async () => {
+    vi.spyOn(api, "fetchSubmissionDetail").mockResolvedValue({
+      ...backendDetail,
+      attribution_available: false
+    });
+
+    render(<SubmissionDetailView />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "#1" })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole("link", { name: /cost attribution csv/i })).not.toBeInTheDocument();
   });
 
   it("renders metric rows without bracket placeholders when a metric has no note", async () => {

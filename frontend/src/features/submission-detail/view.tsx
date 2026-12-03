@@ -328,6 +328,15 @@ export function SubmissionDetailView() {
                 {t("submissionDetail.downloadPdf")}
               </a>
             ) : null}
+            {data.status === "completed" && data.attributionAvailable ? (
+              <a
+                className={styles.downloadLink}
+                href={`/api/submissions/${encodeURIComponent(data.submissionId)}/attribution`}
+              >
+                <TableProperties aria-hidden="true" size={15} />
+                {t("submissionDetail.downloadAttribution")}
+              </a>
+            ) : null}
             <button
               className={styles.downloadLink}
               disabled={data.equityCurve.length === 0}

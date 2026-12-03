@@ -21,6 +21,7 @@ const backendDetail: BackendSubmissionDetail = {
   },
   original_filename: "strategy.py",
   pdf_report_available: true,
+  attribution_available: true,
   metrics: {
     total_return: 0.184,
     annual_return: 0.52,
@@ -204,6 +205,14 @@ describe("toSubmissionDetailModel", () => {
     expect("scoreCalculation" in model).toBe(false);
     expect("scoreBreakdown" in model).toBe(false);
     expect(model.executionParameters).toEqual(backendDetail.execution_parameters);
+    expect(model.pdfReportAvailable).toBe(true);
+    expect(model.attributionAvailable).toBe(true);
+  });
+
+  it("treats a report without the cost block as unavailable for download", () => {
+    const model = toSubmissionDetailModel({ ...backendDetail, attribution_available: false });
+
+    expect(model.attributionAvailable).toBe(false);
   });
 
   it("maps stale submission state", () => {

@@ -300,6 +300,9 @@ const compareSubmissionSample = (id: number): CompareSubmission => ({
   data_track: id === 2 ? "learning" : "hidden_test",
   metrics: {
     total_return: 0.1 * id,
+    gross_total_return: 0.1 * id + 0.02,
+    total_transaction_cost: 0.015 * id,
+    annualized_transaction_cost: 0.016 * id,
     sharpe: 1.0 + id * 0.2,
     max_drawdown: -0.05 * id,
   },

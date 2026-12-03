@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n";
 import { server } from "../../test/server";
-import { CompareView } from "./view";
+import { CompareView, diffTone } from "./view";
 
 describe("CompareView", () => {
   const labels = {
@@ -66,6 +66,62 @@ describe("CompareView", () => {
       "href",
       "/leaderboard"
     );
+  });
+
+  it("compares gross return and trading cost next to the net metrics", async () => {
+    server.use(
+      http.get("/api/compare", () =>
+        HttpResponse.json({
+          submissions: [1, 2].map((id) => ({
+            submission_id: `sub-${id}`,
+            submission_number: id,
+            submission_label: `#${id}`,
+            team_id: `team-${id}`,
+            team_name: `Team ${id === 1 ? "A" : "B"}`,
+            status: "completed",
+            data_track: "hidden_test",
+            metrics: {
+              total_return: 0.12,
+              gross_total_return: 0.144,
+              annual_return: 0.1,
+              total_transaction_cost: id === 1 ? 0.024 : 0.031,
+              annualized_transaction_cost: id === 1 ? 0.026 : 0.034,
+              sharpe: 1.2,
+              max_drawdown: -0.05
+            },
+            equity: [{ date: "2024-01-01", equity: 100000 }],
+            drawdown: [{ date: "2024-01-01", drawdown: 0 }],
+            execution_parameters: null
+          }))
+        })
+      )
+    );
+
+    render(<Wrapper initialEntries={["/compare?submission_id=sub-1&submission_id=sub-2"]} />);
+
+    const table = await screen.findByRole(
+      "table",
+      { name: /kpi differences/i },
+      { timeout: 10_000 }
+    );
+    const costRow = within(table).getByText("Trading cost (lower is better)").closest("tr");
+
+    expect(within(table).getByText("Gross return (before cost)")).toBeInTheDocument();
+    expect(within(table).getByText("Annualized trading cost (lower is better)")).toBeInTheDocument();
+    expect(costRow).toHaveTextContent("2.40%");
+    expect(costRow).toHaveTextContent("3.10%");
+    expect(costRow).toHaveTextContent("-0.70%");
+    const costCard = screen.getAllByText("Trading cost")[0].closest("div") as HTMLElement;
+    expect(costCard).toHaveTextContent("2.40%");
+  });
+
+  it("reads a cheaper trading cost as the better side of the comparison", () => {
+    expect(diffTone(0.02, false)).toBe("positive");
+    expect(diffTone(-0.02, false)).toBe("negative");
+    expect(diffTone(-0.02, true)).toBe("positive");
+    expect(diffTone(0.02, true)).toBe("negative");
+    expect(diffTone(0, true)).toBe("zero");
+    expect(diffTone(0, false)).toBe("zero");
   });
 
   it("keeps simple charts by default and loads detailed graph data only after toggle", async () => {

@@ -33,7 +33,10 @@ export type CompareSubmission = {
   dataTrack: DataTrack;
   color: string;
   totalReturn: number | null;
+  grossReturn: number | null;
   annualReturn: number | null;
+  transactionCost: number | null;
+  annualizedCost: number | null;
   sharpe: number | null;
   maxDrawdown: number | null;
 };
@@ -91,7 +94,10 @@ export function toCompareModel(backendResponse: CompareResponse): CompareModel {
       dataTrack: normalizeDataTrack(submission.data_track),
       color: pickColor(index),
       totalReturn: submission.metrics?.total_return ?? null,
+      grossReturn: submission.metrics?.gross_total_return ?? null,
       annualReturn: submission.metrics?.annual_return ?? null,
+      transactionCost: submission.metrics?.total_transaction_cost ?? null,
+      annualizedCost: submission.metrics?.annualized_transaction_cost ?? null,
       sharpe: submission.metrics?.sharpe ?? null,
       maxDrawdown: submission.metrics?.max_drawdown ?? null
     })

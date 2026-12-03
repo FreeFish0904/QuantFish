@@ -39,6 +39,16 @@ function formatSignedPercent(value: number | null): string {
   return `${sign}${(value * 100).toFixed(2)}%`;
 }
 
+export type DiffTone = "positive" | "negative" | "zero";
+
+// Cost metrics read the other way round: paying less than the other run is the win,
+// so the tone cannot simply follow the sign of the difference.
+export function diffTone(diffValue: number, lowerIsBetter: boolean): DiffTone {
+  if (diffValue === 0) return "zero";
+  const improved = lowerIsBetter ? diffValue < 0 : diffValue > 0;
+  return improved ? "positive" : "negative";
+}
+
 function CompareLoadingState({
   description,
   title
@@ -128,6 +138,10 @@ function SubmissionCard({ submission }: { submission: CompareSubmission }) {
         <div className={styles.kpi}>
           <span className={styles.kpiLabel}>{t("compare.sharpe")}</span>
           <span className={styles.kpiValue}>{formatNumber(submission.sharpe)}</span>
+        </div>
+        <div className={styles.kpi}>
+          <span className={styles.kpiLabel}>{t("compare.transactionCostShort")}</span>
+          <span className={styles.kpiValue}>{formatPercent(submission.transactionCost)}</span>
         </div>
         <div className={styles.kpi}>
           <span className={styles.kpiLabel}>{t("compare.maxDrawdown")}</span>
@@ -396,7 +410,18 @@ function CompareDataView({
       diff: formatSignedPercent(
         (primary.totalReturn ?? 0) - (secondary.totalReturn ?? 0)
       ),
-      diffValue: (primary.totalReturn ?? 0) - (secondary.totalReturn ?? 0)
+      diffValue: (primary.totalReturn ?? 0) - (secondary.totalReturn ?? 0),
+      lowerIsBetter: false
+    },
+    {
+      metric: t("compare.grossReturn"),
+      primary: formatPercent(primary.grossReturn),
+      secondary: formatPercent(secondary.grossReturn),
+      diff: formatSignedPercent(
+        (primary.grossReturn ?? 0) - (secondary.grossReturn ?? 0)
+      ),
+      diffValue: (primary.grossReturn ?? 0) - (secondary.grossReturn ?? 0),
+      lowerIsBetter: false
     },
     {
       metric: t("compare.annualReturn"),
@@ -405,14 +430,36 @@ function CompareDataView({
       diff: formatSignedPercent(
         (primary.annualReturn ?? 0) - (secondary.annualReturn ?? 0)
       ),
-      diffValue: (primary.annualReturn ?? 0) - (secondary.annualReturn ?? 0)
+      diffValue: (primary.annualReturn ?? 0) - (secondary.annualReturn ?? 0),
+      lowerIsBetter: false
+    },
+    {
+      metric: t("compare.transactionCost"),
+      primary: formatPercent(primary.transactionCost),
+      secondary: formatPercent(secondary.transactionCost),
+      diff: formatSignedPercent(
+        (primary.transactionCost ?? 0) - (secondary.transactionCost ?? 0)
+      ),
+      diffValue: (primary.transactionCost ?? 0) - (secondary.transactionCost ?? 0),
+      lowerIsBetter: true
+    },
+    {
+      metric: t("compare.annualizedCost"),
+      primary: formatPercent(primary.annualizedCost),
+      secondary: formatPercent(secondary.annualizedCost),
+      diff: formatSignedPercent(
+        (primary.annualizedCost ?? 0) - (secondary.annualizedCost ?? 0)
+      ),
+      diffValue: (primary.annualizedCost ?? 0) - (secondary.annualizedCost ?? 0),
+      lowerIsBetter: true
     },
     {
       metric: t("compare.sharpe"),
       primary: formatNumber(primary.sharpe),
       secondary: formatNumber(secondary.sharpe),
       diff: formatNumber((primary.sharpe ?? 0) - (secondary.sharpe ?? 0)),
-      diffValue: (primary.sharpe ?? 0) - (secondary.sharpe ?? 0)
+      diffValue: (primary.sharpe ?? 0) - (secondary.sharpe ?? 0),
+      lowerIsBetter: false
     },
     {
       metric: t("compare.maxDrawdown"),
@@ -421,7 +468,8 @@ function CompareDataView({
       diff: formatSignedPercent(
         (primary.maxDrawdown ?? 0) - (secondary.maxDrawdown ?? 0)
       ),
-      diffValue: (primary.maxDrawdown ?? 0) - (secondary.maxDrawdown ?? 0)
+      diffValue: (primary.maxDrawdown ?? 0) - (secondary.maxDrawdown ?? 0),
+      lowerIsBetter: false
     }
   ];
 
@@ -479,10 +527,11 @@ function CompareDataView({
               header: t("compare.difference"),
               align: "right",
               render: (row) => {
+                const tone = diffTone(row.diffValue, row.lowerIsBetter);
                 const className =
-                  row.diffValue > 0
+                  tone === "positive"
                     ? styles.diffPositive
-                    : row.diffValue < 0
+                    : tone === "negative"
                       ? styles.diffNegative
                       : styles.diffZero;
                 return <span className={className}>{row.diff}</span>;

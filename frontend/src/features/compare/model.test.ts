@@ -17,7 +17,10 @@ describe("toCompareModel", () => {
           data_track: "hidden_test",
           metrics: {
             total_return: 0.184,
+            gross_total_return: 0.196,
             annual_return: 0.21,
+            total_transaction_cost: 0.012,
+            annualized_transaction_cost: 0.013,
             sharpe: 1.82,
             max_drawdown: -0.04
           },
@@ -89,10 +92,18 @@ describe("toCompareModel", () => {
       dataTrack: "hidden_test",
       color: COMPARE_COLORS[0],
       totalReturn: 0.184,
+      grossReturn: 0.196,
+      transactionCost: 0.012,
+      annualizedCost: 0.013,
       sharpe: 1.82,
       maxDrawdown: -0.04
     });
     expect(model.submissions[1].color).toBe(COMPARE_COLORS[1]);
+    expect(model.submissions[1]).toMatchObject({
+      grossReturn: null,
+      transactionCost: null,
+      annualizedCost: null
+    });
 
     expect(model.series).toEqual([
       { id: "sub-1", name: "#1 · Alpha Desk", color: COMPARE_COLORS[0] },

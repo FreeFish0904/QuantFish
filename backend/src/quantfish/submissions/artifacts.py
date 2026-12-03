@@ -38,27 +38,53 @@ def report_artifacts_available(report_dir: Path | str) -> bool:
 
 
 def daily_attribution_available(report_dir: Path | str) -> bool:
-    """True when the report carries the per-day cost block the CSV download needs."""
+    """True when the report carries the per-day cost block the CSV download needs.
 
-    return (Path(report_dir) / DAILY_ATTRIBUTION_FILE).is_file()
+    A report written before the cost block existed has no file at all; a run with no
+    scored days still writes the file with its columns and zero rows, so the parquet
+    itself is the only reliable test.
+    """
+
+    return _attribution_frame(report_dir) is not None
 
 
 def daily_attribution_csv(report_dir: Path | str) -> str | None:
-    """Render ``daily_attribution.parquet`` as CSV, or None when the report predates it.
+    """Render ``daily_attribution.parquet`` as CSV, or None when there is no table.
 
     The table is rendered on demand instead of travelling inside the detail payload:
     a full run is a few hundred rows, which would otherwise be resent every time a
     student opens the submission page. Reports scored before the cost block existed
-    simply have no file to serve.
+    simply have no file to serve, and an artifact written without columns is treated
+    the same way instead of returning an empty body that is not a CSV.
     """
 
-    path = Path(report_dir) / DAILY_ATTRIBUTION_FILE
-    if not path.is_file():
+    frame = _attribution_frame(report_dir)
+    if frame is None:
         return None
-    frame = pd.read_parquet(path)
     if "date" in frame.columns:
         frame["date"] = pd.to_datetime(frame["date"]).dt.strftime("%Y-%m-%d")
     return frame.to_csv(index=False)
+
+
+def attribution_table_present(report_dir: Path | str) -> bool:
+    """True when the report has a ``daily_attribution.parquet`` file, readable or not."""
+
+    return (Path(report_dir) / DAILY_ATTRIBUTION_FILE).is_file()
+
+
+def _attribution_frame(report_dir: Path | str) -> pd.DataFrame | None:
+    path = Path(report_dir) / DAILY_ATTRIBUTION_FILE
+    if not path.is_file():
+        return None
+    try:
+        frame = pd.read_parquet(path)
+    except Exception:
+        # An unreadable artifact is a reporting problem, not a request failure: the
+        # detail page should still load and simply keep the download link hidden.
+        return None
+    if not len(frame.columns):
+        return None
+    return frame
 
 
 class ReportArtifactReader:

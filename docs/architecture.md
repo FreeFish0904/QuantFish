@@ -91,7 +91,10 @@ like the geometric block. They describe the **raw portfolio**
 scored series by construction. `SubmissionMetrics` and the response models carry the same
 eight fields; legacy reports return `null` and the UI/PDF simply omit the block. The PDF
 adds a monthly cost-split chart and a "Costs & Return Attribution" table, both hidden when
-`daily_attribution.parquet` is missing.
+`daily_attribution.parquet` is missing. The detail payload's `attribution_available` flag is
+computed from the parquet itself: a table with columns but no rows still counts (the CSV is
+then header-only), while a file without columns, like the missing file in a legacy report,
+hides the download link and answers 404 with a report-specific reason.
 
 Because the fields are additive, `SubmissionMetrics`, the FastAPI response model and the
 generated TypeScript contract all gained the same eight keys in one change; older stored

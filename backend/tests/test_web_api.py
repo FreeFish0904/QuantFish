@@ -1497,6 +1497,137 @@ def test_submission_attribution_download_reports_reports_without_the_cost_block(
     assert detail["attribution_available"] is False
 
 
+def test_submission_detail_keeps_reports_scored_before_the_cost_block_readable(
+    tmp_path: Path,
+) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="legacy-report",
+        team_id=team["team_id"],
+        submitted_at="2026-06-17T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "summary.csv").write_text(
+        "all_return,annual_return,total_return,trading_days\n0.1,0.1,0.1,2\n",
+        encoding="utf-8",
+    )
+    (report_dir / "graph_data.json").write_text(
+        json.dumps({"equity": [{"date": "2020-01-02", "equity": 0.0}]}),
+        encoding="utf-8",
+    )
+    (report_dir / "performance_by_year.csv").write_text(
+        "period,return\nall,0.1\n",
+        encoding="utf-8",
+    )
+    _participant_login(client)
+
+    detail_response = client.get("/api/submissions/legacy-report")
+    attribution_response = client.get("/api/submissions/legacy-report/attribution")
+
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["attribution_available"] is False
+    summary = detail["artifacts"]["summary"]
+    assert summary["trading_days"] == 2
+    assert "gross_total_return" not in summary
+    assert "total_transaction_cost" not in summary
+    assert [row["period"] for row in detail["performance_table"]] == ["all"]
+    assert attribution_response.status_code == 404
+    assert "predates the cost block" in attribution_response.json()["detail"]
+
+
+def test_submission_attribution_download_serves_an_empty_table_as_a_header(
+    tmp_path: Path,
+) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="empty-table",
+        team_id=team["team_id"],
+        submitted_at="2026-06-20T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        columns=[
+            "date",
+            "gross_return",
+            "commission_cost",
+            "slippage_cost",
+            "stamp_duty_cost",
+            "transaction_cost",
+            "portfolio_return",
+            "turnover",
+        ]
+    ).to_parquet(report_dir / "daily_attribution.parquet", index=False)
+    _participant_login(client)
+
+    response = client.get("/api/submissions/empty-table/attribution")
+
+    assert response.status_code == 200
+    lines = response.text.strip().splitlines()
+    assert len(lines) == 1
+    assert lines[0].split(",")[0] == "date"
+    assert "transaction_cost" in lines[0]
+    detail = client.get("/api/submissions/empty-table").json()
+    assert detail["attribution_available"] is True
+
+
+def test_submission_attribution_download_rejects_an_artifact_without_columns(
+    tmp_path: Path,
+) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="columnless",
+        team_id=team["team_id"],
+        submitted_at="2026-06-21T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame().to_parquet(report_dir / "daily_attribution.parquet", index=False)
+    _participant_login(client)
+
+    response = client.get("/api/submissions/columnless/attribution")
+
+    assert response.status_code == 404
+    assert "has no attribution table" in response.json()["detail"]
+    detail = client.get("/api/submissions/columnless").json()
+    assert detail["attribution_available"] is False
+
+
+def test_submission_attribution_download_survives_a_corrupt_artifact(tmp_path: Path) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="corrupt-table",
+        team_id=team["team_id"],
+        submitted_at="2026-06-22T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "daily_attribution.parquet").write_bytes(b"not a parquet file")
+    _participant_login(client)
+
+    detail_response = client.get("/api/submissions/corrupt-table")
+    response = client.get("/api/submissions/corrupt-table/attribution")
+
+    assert detail_response.status_code == 200
+    assert detail_response.json()["attribution_available"] is False
+    assert response.status_code == 404
+    assert "has no attribution table" in response.json()["detail"]
+
+
 def test_submission_attribution_download_requires_a_completed_run(tmp_path: Path) -> None:
     app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
     client = TestClient(app)

@@ -17,6 +17,7 @@ from quantfish.leaderboard.ranking import (
 )
 from quantfish.leaderboard.sql_scoring import score_sort_expression
 from quantfish.submissions.artifacts import (
+    attribution_table_present,
     daily_attribution_available,
     daily_attribution_csv,
     report_artifacts_available,
@@ -397,10 +398,13 @@ def download_attribution_csv(request: Request, submission_id: str) -> PlainTextR
 
     body = daily_attribution_csv(submission.report_dir)
     if body is None:
-        raise HTTPException(
-            status_code=404,
-            detail="attribution is not available: this report predates the cost block",
+        report_dir = Path(submission.report_dir)
+        detail = (
+            "attribution is not available: this report has no attribution table"
+            if attribution_table_present(report_dir)
+            else "attribution is not available: this report predates the cost block"
         )
+        raise HTTPException(status_code=404, detail=detail)
     filename = f"attribution_{submission.submission_number or submission_id[:8]}.csv"
     return PlainTextResponse(
         content=body,

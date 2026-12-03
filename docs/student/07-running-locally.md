@@ -231,6 +231,8 @@ conda run -n QuantFish python docs/student/examples/full_local_run.py
 | `net_value.parquet` | Parquet | 每天的累计收益指数，等于 `1 + daily_return.cumsum()`。 |
 | `turnover.parquet` | Parquet | 每天的换手率。 |
 | `group_daily_returns.parquet` | Parquet | 按分数分组后，每组每天的收益。 |
+| `daily_attribution.parquet` | Parquet | 每天的收益归因：收盘→VWAP / VWAP→收盘两段收益、手续费/滑点/印花税三条成本、总成本、组合收益和换手率。 |
+| `daily_exposure.parquet` | Parquet | 每天的敞口账本：多头、空头、总敞口、净敞口、持仓数量，以及缺价持仓的数量和敞口。 |
 | `performance_by_year.csv` | CSV | 按年份拆分的指标表，包含每年的收益、Sharpe、最大回撤、换手率、Calmar 等，以及一行 `all` 汇总。 |
 | `graph_data.json` | JSON | 画图用的数据，网页端会用它展示累计收益曲线。 |
 | `diagnostics.json` | JSON | 运行诊断信息，包括配置参数、交易日列表、信号行数等。 |

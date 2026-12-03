@@ -67,6 +67,32 @@ as `null` rather than clamped to 0 or `inf`. The full formula table, the null ru
 arithmetic-vs-geometric rationale live in
 [docs/metrics-definitions.md](metrics-definitions.md).
 
+### Trading cost and attribution (reporting only)
+
+The simulator already books the two P&L legs (`long_return`, `short_return`), the daily
+turnover split (`buy_turnover`, `sell_turnover`) and the total `transaction_cost`. It now
+also records the cost components (`commission_cost`, `slippage_cost`, `stamp_duty_cost`)
+and the gross return before cost. `transaction_cost` stays the authoritative sum, so the
+engine's numbers do not move; the components are reported beside it.
+
+The runner turns those daily columns into two artifacts and one summary block:
+
+- `daily_attribution.parquet` — one row per scored day: both legs, `gross_return`, the
+  three cost components, `transaction_cost`, `portfolio_return` and turnover.
+- `daily_exposure.parquet` — one row per scored day: long / short / gross / net exposure,
+  position count and stale-position exposure.
+- `gross_total_return`, `close_to_vwap_total_return`, `vwap_to_close_total_return`,
+  `total_commission_cost`, `total_slippage_cost`, `total_stamp_duty_cost`,
+  `total_transaction_cost`, `annualized_transaction_cost` in `summary.csv`.
+
+These keys are reporting-only: scoring, ranking and staleness never read them, exactly
+like the geometric block. They describe the **raw portfolio**
+(`gross − cost = net`), so in long-only HS300 mode they differ from the beta-adjusted
+scored series by construction. `SubmissionMetrics` and the response models carry the same
+eight fields; legacy reports return `null` and the UI/PDF simply omit the block. The PDF
+adds a monthly cost-split chart and a "Costs & Return Attribution" table, both hidden when
+`daily_attribution.parquet` is missing.
+
 Because the fields are additive, `SubmissionMetrics`, the FastAPI response model and the
 generated TypeScript contract all gained the same eight keys in one change; older stored
 reports simply return `null` for them.

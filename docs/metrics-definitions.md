@@ -104,7 +104,40 @@ Rules:
 - Submissions scored before this block existed simply have no excess fields; they stay
   readable and get the block on the next rescore.
 
-## Undefined values are reported as null
+## Trading cost and return attribution
+
+These keys answer "where did the return come from, and what did trading cost?" on the
+**raw portfolio** basis (`portfolio_return = long_return + short_return − transaction_cost`,
+with `long_return` / `short_return` split into the two P&L legs the engine already books).
+They are reporting fields only: scoring never reads them, so adding them cannot move a
+score.
+
+Notation: `c_vwap` is the close→VWAP leg (position carried overnight, marked to the day's
+VWAP), `c_icode` the VWAP→close leg (position after the trade, marked to the close),
+`comm`, `slip`, `stamp` the three cost components and `n` the number of scored days.
+
+| Key | Formula | Notes |
+|---|---|---|
+| `gross_total_return` | `Σ (long_i + short_i)` | Return before trading cost. `gross_total_return − total_transaction_cost` equals `raw_total_return` on the same window. |
+| `close_to_vwap_total_return` | `Σ c_vwap_i` | The overnight gap plus the first part of the session, earned by yesterday's position. |
+| `vwap_to_close_total_return` | `Σ c_icode_i` | The rest of the session, earned by the position after the trade. `close_to_vwap_total_return + vwap_to_close_total_return = gross_total_return`. |
+| `total_commission_cost` | `Σ turnover_i × commission_rate` | Charged on both directions of turnover. |
+| `total_slippage_cost` | `Σ turnover_i × slippage_rate` | Charged on both directions of turnover. |
+| `total_stamp_duty_cost` | `Σ sell_turnover_i × sell_stamp_duty_rate` | Sell side only. |
+| `total_transaction_cost` | `Σ transaction_cost_i` | The authoritative total the simulator always charged; the three components above are reported next to it and may differ in the last floating-point bit. |
+| `annualized_transaction_cost` | `total_transaction_cost × 252 / n` | Same linear annualization as `annual_return`, so the drag is comparable with the return numbers. |
+
+Rules:
+
+- Every value is a fraction of capital over the scored window, not a CNY amount: multiply
+  by `capital` from `diagnostics.json` to get money.
+- The reconciliation `gross − cost = net` holds exactly on the raw portfolio. In long-only
+  HS300 mode the scored series is the beta-adjusted active return, so the scored cards can
+  legitimately differ from these raw-portfolio figures; the detail page, the PDF and this
+  page all label the basis.
+- Reports written before this block existed have no such keys; the API returns `null`,
+  the detail page shows nothing extra and the PDF keeps its earlier shape.
+
 
 A missing number is information; a fake `0`, `inf` or `NaN` is not. The rules:
 
@@ -121,12 +154,14 @@ A missing number is information; a fake `0`, `inf` or `NaN` is not. The rules:
 
 | Surface | What it shows |
 |---|---|
-| `summary.csv` / `artifacts.summary` | Every key above, unchanged, as produced by `calculate_backtest_metrics`. |
+| `summary.csv` / `artifacts.summary` | Every key above, unchanged, as produced by `calculate_backtest_metrics`, plus the cost/attribution block from the simulator's own daily records. |
+| `daily_attribution.parquet` | One row per scored day: the two P&L legs, `gross_return`, the three cost components, the authoritative `transaction_cost`, `portfolio_return` and turnover, so every summary total can be recomputed in a spreadsheet. |
+| `daily_exposure.parquet` | One row per scored day: long / short / gross / net exposure, position count and stale-position exposure. |
 | `performance_by_year.csv` | Per-calendar-year rows keep the arithmetic `annualized_return`; the relative drawdown definition matches `max_drawdown`. |
 | Detail page KPI cards | Total return, **CAGR** (falls back to `annual_return`), Sharpe, max drawdown. |
-| Detail page metric table | Every summary key **except** the `strategy_*` / `benchmark_*` / `excess_*` block, with percent formatting for `cagr`, `compounded_total_return`, `volatility` and drawdown formatting for `max_drawdown` / `compounded_max_drawdown`. |
+| Detail page metric table | Every summary key **except** the `strategy_*` / `benchmark_*` / `excess_*` block, with percent formatting for `cagr`, `compounded_total_return`, `volatility` and drawdown formatting for `max_drawdown` / `compounded_max_drawdown`. The cost/attribution keys are formatted as percentages too. |
 | Detail page "Relative to benchmark" panel | The full `strategy_*` / `benchmark_*` / `excess_*` block, hidden for runs without a benchmark. |
-| PDF report | Cover: verdict line (beat/trailed the CSI 300, or why the block is missing), strategy card block, "Versus CSI 300" card block and up to four generated highlights. Pages: equity / excess / drawdown / rolling Sharpe, monthly excess, turnover, exposure, factor groups, monthly heatmap, yearly bars. Tables: performance summary (both arithmetic and compounded bases), "Benchmark & Excess Return" grouped by strategy / CSI 300 / excess / coverage, and a yearly table with annualized return, Sharpe, turnover and drawdown. The risk table and the benchmark block label which basis each number belongs to. |
+| PDF report | Cover: verdict line (beat/trailed the CSI 300, or why the block is missing), strategy card block, "Versus CSI 300" card block and up to four generated highlights. Pages: equity / excess / drawdown / rolling Sharpe, monthly excess, turnover, exposure, monthly trading-cost split, factor groups, monthly heatmap, yearly bars. Tables: performance summary (both arithmetic and compounded bases), "Costs & Return Attribution" (raw-portfolio return legs and the cost split, hidden when the report predates it), "Benchmark & Excess Return" grouped by strategy / CSI 300 / excess / coverage, and a yearly table with annualized return, Sharpe, turnover and drawdown. The risk table, the cost table and the benchmark block label which basis each number belongs to. |
 | Leaderboard | Sorting stays on the arithmetic metrics (`sharpe`, `max_drawdown`, `calmar`, `total_return`). The geometric block is informational and never reorders entries. |
 
 ## Reproducing the numbers

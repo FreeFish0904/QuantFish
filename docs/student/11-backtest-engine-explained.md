@@ -55,11 +55,11 @@ backtest/runner.py + backtest/simulator.py
         ▼
 report_dir/summary.csv
 report_dir/graph_data.json
-report_dir/*.parquet   (日收益、净值、换手率、分组收益等)
+report_dir/*.parquet   (日收益、净值、换手率、分组收益、成本归因、每日敞口等)
 report_dir/diagnostics.json
 ```
 
-（上图只列出主要产物，完整产物还包括若干 Parquet 诊断文件。）
+（上图只列出主要产物，完整产物还包括若干 Parquet 诊断文件。其中 `daily_attribution.parquet` 逐日列出「收盘→VWAP / VWAP→收盘」两段收益、三条成本明细和换手率，`daily_exposure.parquet` 逐日列出多空敞口与持仓数量，都可以直接用 pandas 打开核对。）
 
 几个关键细节：
 
@@ -292,6 +292,20 @@ transaction_cost = turnover * (commission_rate + slippage_rate)
 ```
 
 `turnover` 是当天所有股票仓位变化量绝对值的总和。当前配置分别使用 `0.0003` 手续费、`0.0005` 滑点和 `0.0005` 卖出印花税；它们是课堂模拟假设，不是券商报价。
+
+平台不只在 `summary.csv` 里给一个总成本，还会把成本拆开，方便你回答「钱花在哪里了」：
+
+| 字段 | 含义 |
+|---|---|
+| `gross_total_return` | 扣成本前的累计收益，等于「收盘→VWAP 段 + VWAP→收盘段」。 |
+| `close_to_vwap_total_return` | 隔夜持仓赚到的那一段（昨天收盘到今天的 VWAP）。 |
+| `vwap_to_close_total_return` | 成交之后持仓赚到的那一段（今天的 VWAP 到收盘）。 |
+| `total_commission_cost` / `total_slippage_cost` | 手续费 / 滑点，买卖两个方向都收。 |
+| `total_stamp_duty_cost` | 印花税，只在卖出方向收。 |
+| `total_transaction_cost` | 三段成本合计，也就是引擎实际扣掉的权威数字。 |
+| `annualized_transaction_cost` | 把总成本按 252 个交易日年化，便于和 `annual_return` 直接比大小。 |
+
+这些值都是以**资金比例**表示（0.012 表示 1.2%），乘以 `diagnostics.json` 里的 `capital` 就是金额。它们始终描述**原始组合**：`gross_total_return − total_transaction_cost` 等于原始的净收益；只做多打分用的是 beta 调整后的主动收益，所以那一刻的 KPI 卡片和这里的原始口径本来就会不同，页面和 PDF 都会标明口径。
 
 ### 6.2 涨跌停保护
 

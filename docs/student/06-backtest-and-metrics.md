@@ -279,6 +279,37 @@ A 股不同板块的涨跌停幅度不同。平台优先使用数据源给出的
 
 `performance_by_year.csv` 的年度回撤现在也使用与 `summary.csv` 相同的相对回撤定义：先构造 `1 + 累计收益`，再计算相对历史峰值的跌幅，避免同一个结果页出现两套不兼容的回撤口径。
 
+### 交易成本与收益归因字段
+
+`summary.csv` 里还有一组**只用于报告、不参与打分**的字段，回答「收益从哪来、成本花在哪」：
+
+| 字段 | 含义 |
+|---|---|
+| `gross_total_return` | 扣交易成本前的累计收益。 |
+| `close_to_vwap_total_return` | 「收盘 → VWAP」这一段：昨天收盘到今天 VWAP，赚它的是隔夜持仓。 |
+| `vwap_to_close_total_return` | 「VWAP → 收盘」这一段：今天成交之后到收盘，赚它的是调仓后的持仓。 |
+| `total_commission_cost` | 手续费，买卖两个方向都收。 |
+| `total_slippage_cost` | 滑点，买卖两个方向都收。 |
+| `total_stamp_duty_cost` | 印花税，只在卖出方向收。 |
+| `total_transaction_cost` | 三段合计，引擎实际扣掉的权威成本。 |
+| `annualized_transaction_cost` | 总成本按 252 个交易日线性年化，便于和 `annual_return` 直接比较。 |
+
+两条恒等式可以拿来自检：
+
+```text
+close_to_vwap_total_return + vwap_to_close_total_return = gross_total_return
+gross_total_return − total_transaction_cost              = 原始组合净收益
+```
+
+所有数值都是**资金比例**（0.012 表示 1.2%），乘以 `diagnostics.json` 中的 `capital` 就是金额。注意它们描述的是**原始组合**：只做多模式下打分用的是 beta 调整后的主动收益，所以详情页 KPI 与这些原始口径数字本来就可能不同，页面和 PDF 都会标注口径。
+
+逐日明细保存在两个额外产物里：
+
+- `daily_attribution.parquet`：每日的两段收益、三条成本明细、总成本、`portfolio_return` 和换手率，可以逐日对上 `summary.csv` 的合计；
+- `daily_exposure.parquet`：每日的多头、空头、总敞口、净敞口、持仓数量，以及缺价（stale）持仓的数量和敞口。
+
+PDF 报告因此多了一页「月度成本拆分」柱状图，以及一张「Costs & Return Attribution」表格。
+
 ### 只做多模式：主动收益与 `raw_*` / `active_*` 字段
 
 如果你开启 `execution.long_only`，平台不会直接用原始组合收益打分，而是会计算**相对沪深 300 的主动收益**（active return）。具体流程如下（源码见 `backend/src/quantfish/backtest/active_returns.py`）：

@@ -213,8 +213,44 @@ function metricHelpKey(metric: string): MetricRow["helpKey"] {
   return undefined;
 }
 
+// The cost & attribution block is appended at the end of summary.csv, which pushes it
+// far away from the turnover that produces it. Keep the eight keys together, in a fixed
+// reading order, and move the block next to average_turnover; every other metric keeps
+// the order the report emitted.
+const COST_BLOCK_KEYS = [
+  "gross_total_return",
+  "close_to_vwap_total_return",
+  "vwap_to_close_total_return",
+  "total_commission_cost",
+  "total_slippage_cost",
+  "total_stamp_duty_cost",
+  "total_transaction_cost",
+  "annualized_transaction_cost"
+] as const;
+
+const COST_BLOCK_ORDER = new Map<string, number>(
+  COST_BLOCK_KEYS.map((metric, index) => [metric, index])
+);
+
+const COST_BLOCK_ANCHOR = "average_turnover";
+
+function orderCostBlockEntries(source: Record<string, number>): Array<[string, number]> {
+  const entries = Object.entries(source);
+  const costEntries = entries
+    .filter(([metric]) => COST_BLOCK_ORDER.has(metric))
+    .sort(([a], [b]) => (COST_BLOCK_ORDER.get(a) ?? 0) - (COST_BLOCK_ORDER.get(b) ?? 0));
+  if (costEntries.length === 0) {
+    return entries;
+  }
+  const rest = entries.filter(([metric]) => !COST_BLOCK_ORDER.has(metric));
+  const anchorIndex = rest.findIndex(([metric]) => metric === COST_BLOCK_ANCHOR);
+  const insertAt = anchorIndex === -1 ? rest.length : anchorIndex + 1;
+  return [...rest.slice(0, insertAt), ...costEntries, ...rest.slice(insertAt)];
+}
+
 function buildMetricRows(metrics: Record<string, number>, summary: Record<string, number>): MetricRow[] {
   const source = Object.keys(summary).length > 0 ? summary : metrics;
+  const orderedEntries = orderCostBlockEntries(source);
   const noteMap: Record<string, string> = {
     total_return: "Cumulative",
     all_return: "Cumulative",
@@ -267,7 +303,7 @@ function buildMetricRows(metrics: Record<string, number>, summary: Record<string
     annualized_transaction_cost: "Per year"
   };
 
-  return Object.entries(source)
+  return orderedEntries
     .filter(([metric, value]) => !isBenchmarkRelativeField(metric) && isReportableMetric(value))
     .map(([metric, value]) => ({
       helpKey: metricHelpKey(metric),

@@ -468,6 +468,51 @@ describe("toSubmissionDetailModel", () => {
     expect(row("Annualized Transaction Cost")?.value).toBe("12.50%");
   });
 
+  it("keeps the cost block together next to turnover instead of at the end of the table", () => {
+    const model = toSubmissionDetailModel({
+      ...backendDetail,
+      artifacts: {
+        ...backendDetail.artifacts,
+        summary: {
+          total_return: 0.184,
+          annual_return: 0.52,
+          sharpe: 1.82,
+          max_drawdown: -0.04,
+          average_turnover: 0.18,
+          long_total_return: 0.244,
+          win_rate: 0.58,
+          trading_days: 120,
+          gross_total_return: 0.42,
+          close_to_vwap_total_return: 0.3,
+          vwap_to_close_total_return: 0.12,
+          total_commission_cost: 0.015,
+          total_slippage_cost: 0.03,
+          total_stamp_duty_cost: 0.015,
+          total_transaction_cost: 0.06,
+          annualized_transaction_cost: 0.125
+        }
+      }
+    });
+
+    const metrics = model.metricRows.map((row) => row.metric);
+    const costStart = metrics.indexOf("Gross Return (before cost)");
+
+    expect(metrics.indexOf("Average Turnover")).toBe(costStart - 1);
+    expect(metrics.slice(costStart, costStart + 8)).toEqual([
+      "Gross Return (before cost)",
+      "Close → VWAP Return",
+      "VWAP → Close Return",
+      "Total Commission Cost",
+      "Total Slippage Cost",
+      "Total Stamp Duty Cost",
+      "Total Transaction Cost",
+      "Annualized Transaction Cost"
+    ]);
+    expect(metrics.indexOf("Total Transaction Cost")).toBeLessThan(
+      metrics.indexOf("Long Total Return")
+    );
+  });
+
   it("labels active total return as Alpha and beta with metric help keys", () => {
     const summary = backendDetail.artifacts.summary as Record<string, unknown>;
     const model = toSubmissionDetailModel({

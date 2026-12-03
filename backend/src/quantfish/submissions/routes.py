@@ -16,7 +16,11 @@ from quantfish.leaderboard.ranking import (
     score_contributions,
 )
 from quantfish.leaderboard.sql_scoring import score_sort_expression
-from quantfish.submissions.artifacts import daily_attribution_csv, report_artifacts_available
+from quantfish.submissions.artifacts import (
+    daily_attribution_available,
+    daily_attribution_csv,
+    report_artifacts_available,
+)
 from quantfish.submissions.benchmark_graph import complete_hs300_benchmark_artifacts
 from quantfish.submissions.error_details import raw_submission_error, submission_has_raw_error
 from quantfish.submissions.listing import (
@@ -319,6 +323,7 @@ def submission_detail(request: Request, submission_id: str) -> dict[str, Any]:
         score_calculation_text(score_summary, weights) if score is not None else None
     )
     payload["pdf_report_available"] = _pdf_report_available(report_dir)
+    payload["attribution_available"] = daily_attribution_available(report_dir)
     return payload
 
 
@@ -378,7 +383,7 @@ def download_pdf_report(request: Request, submission_id: str):
         ) from exc
 
 
-@router.get("/{submission_id}/attribution")
+@router.get("/{submission_id}/attribution", response_class=PlainTextResponse)
 def download_attribution_csv(request: Request, submission_id: str) -> PlainTextResponse:
     """Download the per-day cost and return attribution table for a completed run."""
     services = request.app.state.services

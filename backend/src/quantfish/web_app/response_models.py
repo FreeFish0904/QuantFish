@@ -213,6 +213,7 @@ class SubmissionDetail(SubmissionSummary):
     score_breakdown: list[SubmissionScoreContribution]
     score_calculation: str | None = None
     pdf_report_available: bool = False
+    attribution_available: bool = False
 
 
 class SubmissionListResponse(_FrozenModel):

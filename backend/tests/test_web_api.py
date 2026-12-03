@@ -1468,6 +1468,8 @@ def test_submission_attribution_download_serves_the_daily_table(tmp_path: Path) 
     assert "vwap_to_close_return" in lines[0]
     assert lines[1].startswith("2020-01-02,")
     assert len(lines) == 2
+    detail = client.get("/api/submissions/attributed").json()
+    assert detail["attribution_available"] is True
 
 
 def test_submission_attribution_download_reports_reports_without_the_cost_block(
@@ -1491,6 +1493,8 @@ def test_submission_attribution_download_reports_reports_without_the_cost_block(
 
     assert response.status_code == 404
     assert "predates the cost block" in response.json()["detail"]
+    detail = client.get("/api/submissions/legacy").json()
+    assert detail["attribution_available"] is False
 
 
 def test_submission_attribution_download_requires_a_completed_run(tmp_path: Path) -> None:

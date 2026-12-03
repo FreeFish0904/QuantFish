@@ -37,6 +37,12 @@ def report_artifacts_available(report_dir: Path | str) -> bool:
     return (root / "summary.csv").is_file() and (root / "graph_data.json").is_file()
 
 
+def daily_attribution_available(report_dir: Path | str) -> bool:
+    """True when the report carries the per-day cost block the CSV download needs."""
+
+    return (Path(report_dir) / DAILY_ATTRIBUTION_FILE).is_file()
+
+
 def daily_attribution_csv(report_dir: Path | str) -> str | None:
     """Render ``daily_attribution.parquet`` as CSV, or None when the report predates it.
 

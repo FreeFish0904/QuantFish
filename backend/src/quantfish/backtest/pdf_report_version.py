@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-PDF_REPORT_VERSION = "2026.11.18"
+PDF_REPORT_VERSION = "2026.12.01"
 PDF_REPORT_FILE = "report.pdf"
 PDF_REPORT_VERSION_FILE = "report.version"
 

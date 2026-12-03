@@ -308,9 +308,9 @@
   </p>
 </div>
 <!-- ===================== Activity & attribution ===================== -->
-{% if plots.monthly_excess or plots.turnover or plots.exposure or plots.group_cumulative %}
+{% if plots.monthly_excess or plots.turnover or plots.exposure or plots.group_cumulative or plots.cost %}
 <div class="page">
-  <h2>Activity &amp; attribution <span>monthly excess, traded capital, exposure and factor groups</span></h2>
+  <h2>Activity &amp; attribution <span>monthly excess, traded capital, exposure, cost and factor groups</span></h2>
 
   {% if plots.monthly_excess %}
   <div class="plot"><img src="{{ plots.monthly_excess }}" alt="Monthly excess return"></div>
@@ -331,6 +331,14 @@
       </td>
     </tr>
   </table>
+  {% endif %}
+
+  {% if plots.cost %}
+  <div class="plot"><img src="{{ plots.cost }}" alt="Monthly trading cost split"></div>
+  <p class="note">
+    Each bar is one month of the scored window, split into commission, slippage and sell-side stamp duty.
+    Costs are expressed in percent of capital, so they can be subtracted directly from the gross return.
+  </p>
   {% endif %}
 
   {% if plots.group_cumulative %}
@@ -370,6 +378,34 @@
       {% endfor %}
     </tbody>
   </table>
+
+  {% if cost_sections %}
+  <h2>Costs &amp; Return Attribution <span>raw portfolio, every day of the scored window</span></h2>
+  <table class="metric">
+    <thead>
+      <tr><th>Metric</th><th class="num">Value</th></tr>
+    </thead>
+    <tbody>
+      {% for section in cost_sections %}
+      <tr class="section"><td colspan="2">{{ section.title }}</td></tr>
+      {% for row in section["rows"] %}
+      <tr>
+        <td>{{ row[0] }}</td>
+        <td class="num{% if row|length > 2 %} {{ row[2] }}{% endif %}">{{ row[1] }}</td>
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">
+    The two legs are the engine's own split: the close-to-VWAP leg is earned by the position carried
+    overnight, the VWAP-to-close leg by the position after the trade. Commission and slippage are charged
+    on both directions of turnover, stamp duty only on the sell side, so
+    <em>net = gross return − total trading cost</em> holds exactly on the raw portfolio. In long-only HS300
+    mode the scored series is the beta-adjusted active return, which is why the scored cards above can
+    differ from these raw-portfolio figures.
+  </p>
+  {% endif %}
 
   {% if benchmark_sections %}
   <h2>Benchmark &amp; Excess Return <span>strategy versus CSI 300, aligned days only</span></h2>

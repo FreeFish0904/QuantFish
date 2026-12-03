@@ -170,9 +170,14 @@ def build_report_context(submission, report_dir, *, team_name=""):
         "card_groups": _card_groups(metrics, summary),
         "risk_table": _risk_rows(metrics, summary),
         "benchmark_sections": _benchmark_sections(metrics, summary),
+        "cost_sections": _cost_sections(metrics, summary),
         "yearly_table": yearly_rows,
         "params": _submission_params(submission),
-        "plots": _render_plots(graph_data, report_dir_path / "plots"),
+        "plots": _render_plots(
+            graph_data,
+            report_dir_path / "plots",
+            attribution=_load_attribution(report_dir_path),
+        ),
         "version": f"quantfish-0.1.0 · report build {PDF_REPORT_VERSION}",
     }
 
@@ -225,6 +230,18 @@ def _load_artifacts(report_dir):
     if isinstance(diagnostics, dict) and diagnostics:
         artifacts["diagnostics"] = diagnostics
     return artifacts
+
+
+def _load_attribution(report_dir):
+    """``daily_attribution.parquet`` as a frame, or ``None`` for older reports."""
+
+    path = Path(report_dir) / "daily_attribution.parquet"
+    if not path.is_file():
+        return None
+    try:
+        return pd.read_parquet(path)
+    except Exception:
+        return None
 
 
 def _load_json(path):
@@ -501,6 +518,67 @@ def _benchmark_sections(metrics, summary):
     return sections
 
 
+def _share_of_cost(value, total):
+    """``value / total`` as a fraction, or ``None`` when the split is undefined."""
+
+    part = _safe_float(value)
+    whole = _safe_float(total)
+    if part is None or whole is None or whole == 0:
+        return None
+    return part / whole
+
+
+def _cost_sections(metrics, summary):
+    """Where the return came from and what trading cost, both in return units."""
+
+    m = _merged(metrics, summary)
+    gross = _safe_float(m.get("gross_total_return"))
+    total_cost = _safe_float(m.get("total_transaction_cost"))
+    if gross is None and total_cost is None:
+        return []
+
+    attribution_rows = [
+        ("Gross return (before trading cost)", _fmt_signed_pct(gross), _tone(gross)),
+        ("Trading cost", _fmt_pct(total_cost)),
+    ]
+    if gross is not None and total_cost is not None:
+        net = gross - total_cost
+        attribution_rows.append(("Net return (raw portfolio)", _fmt_signed_pct(net), _tone(net)))
+    for label, key in (
+        ("Close → VWAP leg (position carried overnight)", "close_to_vwap_total_return"),
+        ("VWAP → close leg (intraday, after the trade)", "vwap_to_close_total_return"),
+    ):
+        value = _safe_float(m.get(key))
+        if value is not None:
+            attribution_rows.append((label, _fmt_signed_pct(value), _tone(value)))
+
+    cost_rows = [
+        ("Commission (both directions)", _fmt_pct(m.get("total_commission_cost"))),
+        ("Slippage (both directions)", _fmt_pct(m.get("total_slippage_cost"))),
+        ("Stamp duty (sell side only)", _fmt_pct(m.get("total_stamp_duty_cost"))),
+        ("Total trading cost", _fmt_pct(total_cost)),
+        ("Annualized trading cost", _fmt_pct(m.get("annualized_transaction_cost"))),
+    ]
+    for label, key in (
+        ("Share of cost from commission", "total_commission_cost"),
+        ("Share of cost from slippage", "total_slippage_cost"),
+        ("Share of cost from stamp duty", "total_stamp_duty_cost"),
+    ):
+        share = _share_of_cost(m.get(key), total_cost)
+        if share is not None:
+            cost_rows.append((label, _fmt_pct(share)))
+
+    sections = [
+        {
+            "title": "Return attribution (raw portfolio, scored window)",
+            "rows": attribution_rows,
+        }
+    ]
+    if any(value != "—" for _, value in cost_rows):
+        sections.append({"title": "Trading cost split (share of capital)", "rows": cost_rows})
+    return sections
+
+
 def _yearly_rows(artifacts):
     result = []
     for record in artifacts.get("performance_by_year", []):
@@ -519,7 +597,7 @@ def _yearly_rows(artifacts):
     return result
 
 
-def _render_plots(graph_data, plots_dir):
+def _render_plots(graph_data, plots_dir, *, attribution=None):
     """Render every chart the data supports; missing series simply drop their page."""
 
     plots_dir = Path(plots_dir)
@@ -545,6 +623,7 @@ def _render_plots(graph_data, plots_dir):
         ("rolling_sharpe", lambda: _plot_rolling_sharpe(daily_returns, plots_dir)),
         ("turnover", lambda: _plot_turnover(turnover, plots_dir)),
         ("exposure", lambda: _plot_exposure(exposure, plots_dir)),
+        ("cost", lambda: _plot_cost(attribution, plots_dir)),
         ("group_cumulative", lambda: _plot_group_cumulative(groups, plots_dir)),
     ):
         rendered = plot()
@@ -758,6 +837,65 @@ def _plot_exposure(exposure, plots_dir):
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
     return _save_figure(fig, plots_dir, "exposure.png")
+
+
+def _plot_cost(attribution, plots_dir):
+    """Monthly stacked bar of commission, slippage and stamp duty, in percent of capital."""
+
+    if attribution is None or attribution.empty or "date" not in attribution.columns:
+        return ""
+    frame = attribution.copy()
+    try:
+        frame["date"] = pd.to_datetime(frame["date"]).dt.normalize()
+    except (TypeError, ValueError):
+        return ""
+    components = [
+        ("commission", "commission_cost", PALETTE[0]),
+        ("slippage", "slippage_cost", PALETTE[1]),
+        ("stamp duty", "stamp_duty_cost", PALETTE[3]),
+    ]
+    present = [(label, key, color) for label, key, color in components if key in frame.columns]
+    if not present:
+        return ""
+    for _, key, _ in present:
+        frame[key] = pd.to_numeric(frame[key], errors="coerce").fillna(0.0)
+    monthly = frame.groupby([frame["date"].dt.year, frame["date"].dt.month])[
+        [key for _, key, _ in present]
+    ].sum()
+    monthly = monthly[monthly.abs().sum(axis=1) > 0]
+    if monthly.empty:
+        return ""
+    percent = monthly * 100.0
+    labels = [f"{year}-{month:02d}" for year, month in percent.index]
+
+    fig, ax = plt.subplots(figsize=(10, 2.6))
+    bottom = np.zeros(len(percent), dtype=float)
+    for label, key, color in present:
+        values = percent[key].to_numpy(dtype=float)
+        ax.bar(
+            range(len(percent)),
+            values,
+            bottom=bottom,
+            color=color,
+            edgecolor="#333",
+            label=label,
+        )
+        bottom = bottom + values
+    ax.set_xticks(range(len(percent)))
+    ax.set_xticklabels(labels, rotation=90, fontsize=6)
+    _title(ax, "Trading Cost — monthly share of capital, split by component")
+    _percent_axis(ax, digits=2)
+    ax.legend(
+        loc="upper left",
+        facecolor="#1a1a2e",
+        edgecolor="#333",
+        labelcolor="#ccc",
+        framealpha=0.9,
+        fontsize=8,
+    )
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    return _save_figure(fig, plots_dir, "cost.png")
 
 
 def _plot_group_cumulative(groups, plots_dir):

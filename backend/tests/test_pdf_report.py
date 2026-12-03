@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from quantfish.backtest import pdf_report
@@ -314,6 +315,50 @@ def test_render_plots_adds_the_new_activity_charts(tmp_path: Path) -> None:
     assert paths["group_cumulative"] == "plots/group_cumulative.png"
 
 
+def test_render_plots_adds_the_cost_chart_only_with_attribution(tmp_path: Path) -> None:
+    graph_data = _graph_data()
+
+    assert pdf_report._render_plots(graph_data, tmp_path) == {
+        "equity_curve": "plots/equity_curve.png",
+        "drawdown": "plots/drawdown.png",
+    }
+
+    attribution = pd.DataFrame(
+        {
+            "date": pd.to_datetime(
+                [
+                    "2023-01-03",
+                    "2023-01-04",
+                    "2023-02-01",
+                    "2023-02-02",
+                ]
+            ),
+            "commission_cost": [0.0003, 0.0002, 0.0004, 0.0001],
+            "slippage_cost": [0.0005, 0.0004, 0.0006, 0.0002],
+            "stamp_duty_cost": [0.0001, 0.0, 0.0002, 0.0001],
+        }
+    )
+
+    paths = pdf_report._render_plots(graph_data, tmp_path, attribution=attribution)
+
+    assert paths["cost"] == "plots/cost.png"
+    assert (tmp_path / "cost.png").is_file()
+    # A frame without cost columns, or with no cost at all, renders nothing.
+    assert "cost" not in pdf_report._render_plots(
+        graph_data, tmp_path, attribution=pd.DataFrame({"date": []})
+    )
+    assert "cost" not in pdf_report._render_plots(
+        graph_data,
+        tmp_path,
+        attribution=attribution.loc[:, ["date"]],
+    )
+    assert "cost" not in pdf_report._render_plots(
+        graph_data,
+        tmp_path,
+        attribution=attribution.assign(commission_cost=0.0, slippage_cost=0.0, stamp_duty_cost=0.0),
+    )
+
+
 def test_render_plots_skips_malformed_records(tmp_path: Path) -> None:
     graph_data = {
         "equity_cny": [
@@ -378,6 +423,62 @@ def test_template_survives_a_run_without_charts() -> None:
 
     assert "Backtest Report" in html
     assert "No chart series were found" in html
+
+
+COST_SUMMARY = {
+    **SUMMARY,
+    "gross_total_return": 0.42,
+    "close_to_vwap_total_return": 0.30,
+    "vwap_to_close_total_return": 0.12,
+    "total_commission_cost": 0.015,
+    "total_slippage_cost": 0.03,
+    "total_stamp_duty_cost": 0.015,
+    "total_transaction_cost": 0.06,
+    "annualized_transaction_cost": 0.125,
+}
+
+
+def test_cost_sections_split_return_legs_and_cost_components() -> None:
+    sections = pdf_report._cost_sections({}, COST_SUMMARY)
+
+    assert [section["title"] for section in sections] == [
+        "Return attribution (raw portfolio, scored window)",
+        "Trading cost split (share of capital)",
+    ]
+    rows = {row[0]: row[1] for row in sections[0]["rows"]}
+    assert rows["Gross return (before trading cost)"] == "+42.0%"
+    assert rows["Trading cost"] == "6.0%"
+    assert rows["Net return (raw portfolio)"] == "+36.0%"
+    assert rows["VWAP → close leg (intraday, after the trade)"] == "+12.0%"
+
+    cost_rows = {row[0]: row[1] for row in sections[1]["rows"]}
+    assert cost_rows["Commission (both directions)"] == "1.5%"
+    assert cost_rows["Slippage (both directions)"] == "3.0%"
+    assert cost_rows["Stamp duty (sell side only)"] == "1.5%"
+    assert cost_rows["Total trading cost"] == "6.0%"
+    assert cost_rows["Annualized trading cost"] == "12.5%"
+    assert cost_rows["Share of cost from commission"] == "25.0%"
+    assert cost_rows["Share of cost from slippage"] == "50.0%"
+    assert cost_rows["Share of cost from stamp duty"] == "25.0%"
+
+
+def test_cost_sections_stay_empty_for_reports_without_the_new_keys() -> None:
+    assert pdf_report._cost_sections({}, SUMMARY) == []
+
+
+def test_template_renders_the_cost_and_attribution_block() -> None:
+    pytest.importorskip("jinja2")
+
+    with_rows = pdf_report._render_template(
+        {**_template_context(), "cost_sections": pdf_report._cost_sections({}, COST_SUMMARY)}
+    )
+    without_rows = pdf_report._render_template({**_template_context(), "cost_sections": []})
+
+    assert "Costs &amp; Return Attribution" in with_rows
+    assert "Close → VWAP leg" in with_rows
+    assert "Share of cost from slippage" in with_rows
+    assert "net = gross return − total trading cost" in with_rows
+    assert "Costs &amp; Return Attribution" not in without_rows
 
 
 def test_pdf_report_is_current_requires_a_stamp(tmp_path: Path) -> None:

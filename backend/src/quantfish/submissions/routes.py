@@ -16,7 +16,7 @@ from quantfish.leaderboard.ranking import (
     score_contributions,
 )
 from quantfish.leaderboard.sql_scoring import score_sort_expression
-from quantfish.submissions.artifacts import report_artifacts_available
+from quantfish.submissions.artifacts import daily_attribution_csv, report_artifacts_available
 from quantfish.submissions.benchmark_graph import complete_hs300_benchmark_artifacts
 from quantfish.submissions.error_details import raw_submission_error, submission_has_raw_error
 from quantfish.submissions.listing import (
@@ -376,6 +376,32 @@ def download_pdf_report(request: Request, submission_id: str):
             status_code=500,
             detail=f"failed to generate report: {exc}",
         ) from exc
+
+
+@router.get("/{submission_id}/attribution")
+def download_attribution_csv(request: Request, submission_id: str) -> PlainTextResponse:
+    """Download the per-day cost and return attribution table for a completed run."""
+    services = request.app.state.services
+    submission = services.submission_repository.get(submission_id)
+    if submission is None or not _submission_visible(services, submission):
+        raise HTTPException(status_code=404, detail="submission not found")
+    if submission.status != SubmissionStatus.COMPLETED:
+        raise HTTPException(
+            status_code=404, detail="attribution is not available: submission not completed"
+        )
+
+    body = daily_attribution_csv(submission.report_dir)
+    if body is None:
+        raise HTTPException(
+            status_code=404,
+            detail="attribution is not available: this report predates the cost block",
+        )
+    filename = f"attribution_{submission.submission_number or submission_id[:8]}.csv"
+    return PlainTextResponse(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _pdf_report_available(report_dir: Path) -> bool:

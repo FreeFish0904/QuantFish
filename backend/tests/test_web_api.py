@@ -5,6 +5,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -1392,6 +1393,9 @@ def test_hidden_team_cohort_is_suppressed_except_dedicated_admin_history(
     hidden_admin_source = client.get(
         f"/api/admin/submissions/{hidden_submission.submission_id}/source"
     )
+    hidden_attribution = client.get(
+        f"/api/submissions/{hidden_submission.submission_id}/attribution"
+    )
     cohort_history = client.get(f"/api/admin/team-cohorts/{cohort['cohort_id']}/submissions").json()
 
     assert [row["submission_id"] for row in history] == [visible_submission.submission_id]
@@ -1404,6 +1408,7 @@ def test_hidden_team_cohort_is_suppressed_except_dedicated_admin_history(
     assert hidden_detail.status_code == 404
     assert hidden_raw_error.status_code == 404
     assert hidden_admin_source.status_code == 404
+    assert hidden_attribution.status_code == 404
     assert cohort_history["total_count"] == 1
     assert cohort_history["submissions"][0]["submission_id"] == hidden_submission.submission_id
 
@@ -1420,6 +1425,91 @@ def test_hidden_team_cohort_is_suppressed_except_dedicated_admin_history(
         visible_submission.submission_id,
     }
     assert restored_leaderboard[0]["id"] == hidden_submission.submission_id
+
+
+def test_submission_attribution_download_serves_the_daily_table(tmp_path: Path) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="attributed",
+        team_id=team["team_id"],
+        submitted_at="2026-06-19T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {
+                "date": pd.Timestamp("2020-01-02"),
+                "gross_return": 0.002,
+                "close_to_vwap_return": 0.0012,
+                "vwap_to_close_return": 0.0008,
+                "commission_cost": 0.0001,
+                "slippage_cost": 0.0001,
+                "stamp_duty_cost": 0.0,
+                "transaction_cost": 0.0002,
+                "portfolio_return": 0.0018,
+                "turnover": 0.4,
+            }
+        ]
+    ).to_parquet(report_dir / "daily_attribution.parquet", index=False)
+    _participant_login(client)
+
+    response = client.get("/api/submissions/attributed/attribution")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "attribution_" in response.headers["content-disposition"]
+    lines = response.text.strip().splitlines()
+    assert lines[0].split(",")[0] == "date"
+    assert "close_to_vwap_return" in lines[0]
+    assert "vwap_to_close_return" in lines[0]
+    assert lines[1].startswith("2020-01-02,")
+    assert len(lines) == 2
+
+
+def test_submission_attribution_download_reports_reports_without_the_cost_block(
+    tmp_path: Path,
+) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    submission = _store_submission(
+        app,
+        submission_id="legacy",
+        team_id=team["team_id"],
+        submitted_at="2026-06-18T09:00:00+00:00",
+    )
+    report_dir = Path(submission.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "summary.csv").write_text("total_return\n0.2\n", encoding="utf-8")
+    _participant_login(client)
+
+    response = client.get("/api/submissions/legacy/attribution")
+
+    assert response.status_code == 404
+    assert "predates the cost block" in response.json()["detail"]
+
+
+def test_submission_attribution_download_requires_a_completed_run(tmp_path: Path) -> None:
+    app = create_app(_settings(tmp_path), submission_runner=FakeSubmissionRunner())
+    client = TestClient(app)
+    team = _create_team(client)
+    _store_submission(
+        app,
+        submission_id="still-running",
+        team_id=team["team_id"],
+        submitted_at="2026-06-18T09:00:00+00:00",
+        status=SubmissionStatus.RUNNING,
+    )
+    _participant_login(client)
+
+    response = client.get("/api/submissions/still-running/attribution")
+
+    assert response.status_code == 404
+    assert "submission not completed" in response.json()["detail"]
 
 
 def test_team_cohort_submission_toggle_blocks_uploads_without_blocking_login(

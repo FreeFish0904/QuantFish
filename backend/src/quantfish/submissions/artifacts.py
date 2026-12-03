@@ -29,9 +29,30 @@ PUBLIC_DIAGNOSTIC_KEYS = {
 }
 
 
+DAILY_ATTRIBUTION_FILE = "daily_attribution.parquet"
+
+
 def report_artifacts_available(report_dir: Path | str) -> bool:
     root = Path(report_dir)
     return (root / "summary.csv").is_file() and (root / "graph_data.json").is_file()
+
+
+def daily_attribution_csv(report_dir: Path | str) -> str | None:
+    """Render ``daily_attribution.parquet`` as CSV, or None when the report predates it.
+
+    The table is rendered on demand instead of travelling inside the detail payload:
+    a full run is a few hundred rows, which would otherwise be resent every time a
+    student opens the submission page. Reports scored before the cost block existed
+    simply have no file to serve.
+    """
+
+    path = Path(report_dir) / DAILY_ATTRIBUTION_FILE
+    if not path.is_file():
+        return None
+    frame = pd.read_parquet(path)
+    if "date" in frame.columns:
+        frame["date"] = pd.to_datetime(frame["date"]).dt.strftime("%Y-%m-%d")
+    return frame.to_csv(index=False)
 
 
 class ReportArtifactReader:

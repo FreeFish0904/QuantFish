@@ -538,9 +538,34 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
+COST_COLUMNS = ("commission_cost", "slippage_cost", "stamp_duty_cost")
+COST_LABELS = ("Commission", "Slippage", "Stamp duty")
+
 
 def _series(frame, x_key, y_key):
     return [row[x_key] for row in frame], [row[y_key] for row in frame]
+
+
+def _attribution(report):
+    \"\"\"``daily_attribution.parquet`` as a frame, or ``None`` for older reports.\"\"\"
+    path = report / "daily_attribution.parquet"
+    if not path.exists():
+        return None
+    frame = pd.read_parquet(path)
+    if "date" not in frame.columns or frame.empty:
+        return None
+    return frame.assign(date=pd.to_datetime(frame["date"]))
+
+
+def _print_attribution(frame):
+    if frame is None:
+        print("daily_attribution.parquet missing: rerun the backtest to get the cost split.")
+        return
+    print("Cost & return attribution over the report window:")
+    for column in COST_COLUMNS:
+        print(f"  {column:>18}: {float(frame[column].sum()): .4%}")
+    print(f"  {'gross_return':>18}: {float(frame['gross_return'].sum()): .4%}")
+    print(f"  {'portfolio_return':>18}: {float(frame['portfolio_return'].sum()): .4%}")
 
 
 def main() -> int:
@@ -551,9 +576,11 @@ def main() -> int:
     report = Path(args.report)
     summary = pd.read_csv(report / "summary.csv")
     graph = json.loads((report / "graph_data.json").read_text(encoding="utf-8"))
+    attribution = _attribution(report)
     print(summary.to_string(index=False))
+    _print_attribution(attribution)
 
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    fig, axes = plt.subplots(2, 3, figsize=(16, 8))
     axes = axes.flatten()
     for axis, key, y_key, title in [
         (axes[0], "equity", "equity", "Cumulative return"),
@@ -567,6 +594,51 @@ def main() -> int:
             axis.plot(x, y)
         axis.set_title(title)
         axis.tick_params(axis="x", rotation=45)
+
+    cost_axis = axes[4]
+    if attribution is not None:
+        cost_axis.stackplot(
+            attribution["date"],
+            [attribution[column].to_numpy(dtype=float) for column in COST_COLUMNS],
+            labels=list(COST_LABELS),
+        )
+        cost_axis.legend(loc="upper left", fontsize="small")
+    else:
+        cost_axis.text(
+            0.5,
+            0.5,
+            "No daily_attribution.parquet",
+            ha="center",
+            va="center",
+            transform=cost_axis.transAxes,
+        )
+    cost_axis.set_title("Daily trading cost")
+    cost_axis.tick_params(axis="x", rotation=45)
+
+    return_axis = axes[5]
+    if attribution is not None:
+        return_axis.plot(
+            attribution["date"],
+            attribution["gross_return"].cumsum(),
+            label="Gross (before cost)",
+        )
+        return_axis.plot(
+            attribution["date"],
+            attribution["portfolio_return"].cumsum(),
+            label="Net (after cost)",
+        )
+        return_axis.legend(loc="upper left", fontsize="small")
+    else:
+        return_axis.text(
+            0.5,
+            0.5,
+            "No daily_attribution.parquet",
+            ha="center",
+            va="center",
+            transform=return_axis.transAxes,
+        )
+    return_axis.set_title("Gross vs net cumulative return")
+    return_axis.tick_params(axis="x", rotation=45)
     fig.tight_layout()
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -678,5 +750,12 @@ def generate_signals(data, date):
 
 如果你更喜欢表格，也可以返回包含 `code` 和 `score` 两列的 pandas DataFrame。
 
-回测结果会写入 `output/local_run`，其中 `summary.csv` 是指标表，`graph_data.json` 是画图数据，`equity_metrics.png` 是本地生成的累计收益图。
+回测结果会写入 `output/local_run`：
+
+- `summary.csv`：指标表，包含 `gross_total_return`（扣成本前收益）、`close_to_vwap_total_return` / `vwap_to_close_total_return` 两段收益、`total_commission_cost` / `total_slippage_cost` / `total_stamp_duty_cost` 三项成本、`total_transaction_cost` 和 `annualized_transaction_cost`；
+- `daily_attribution.parquet`：逐日的两段收益、三项成本、`portfolio_return` 和换手率，可以直接用 `pandas.read_parquet` 打开，核对 `gross_total_return − total_transaction_cost`；
+- `graph_data.json`：画图数据；
+- `equity_metrics.png`：`plot_results.py` 生成的图，左下角是按日拆分的三项成本，右下角是扣成本前后的累计收益对比。
+
+`plot_results.py` 会把这两项成本合计打印在终端；如果报告目录里没有 `daily_attribution.parquet`（例如用的是旧版本结果），它会提示重新跑一次回测，而不是直接报错。
 """

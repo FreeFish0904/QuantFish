@@ -18,7 +18,11 @@ from quantfish.platform_config import (
     PlatformConfig,
 )
 from quantfish.student_exports.monitor import main as export_monitor_main
-from quantfish.student_exports.service import StudentExportService, _runner_script_text
+from quantfish.student_exports.service import (
+    StudentExportService,
+    _plot_script_text,
+    _runner_script_text,
+)
 from quantfish.submissions.storage import SubmissionStorage
 from quantfish.web_app.settings import WebSettings
 
@@ -93,6 +97,66 @@ def _is_internal_student_doc(zip_name: str) -> bool:
     return path.name == ".DS_Store" or any(part.startswith("_") for part in path.parts[2:])
 
 
+def _write_report_with_attribution(tmp_path: Path) -> Path:
+    report = tmp_path / "output" / "local_run"
+    report.mkdir(parents=True)
+    (report / "summary.csv").write_text(
+        "all_return,total_return,gross_total_return,total_transaction_cost\n0.12,0.12,0.16,0.04\n",
+        encoding="utf-8",
+    )
+    graph = {
+        key: [
+            {"date": "2024-01-02", value_key: 0.0},
+            {"date": "2024-01-03", value_key: 0.01},
+        ]
+        for key, value_key in (
+            ("equity", "equity"),
+            ("drawdown", "drawdown"),
+            ("turnover", "turnover"),
+            ("alpha", "alpha"),
+        )
+    }
+    (report / "graph_data.json").write_text(json.dumps(graph), encoding="utf-8")
+    pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "commission_cost": [0.01, 0.01],
+            "slippage_cost": [0.015, 0.015],
+            "stamp_duty_cost": [0.005, 0.005],
+            "transaction_cost": [0.03, 0.03],
+            "gross_return": [0.08, 0.08],
+            "portfolio_return": [0.05, 0.05],
+        }
+    ).to_parquet(report / "daily_attribution.parquet", index=False)
+    return report
+
+
+def _run_plot_script(
+    tmp_path: Path,
+    report: Path,
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    script = tmp_path / "plot_results.py"
+    script.write_text(_plot_script_text(), encoding="utf-8")
+    env = os.environ.copy()
+    env["MPLBACKEND"] = "Agg"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report",
+            str(report),
+            "--output",
+            str(tmp_path / "equity_metrics.png"),
+        ],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return result, result.stdout + result.stderr
+
+
 def test_student_docs_tree_only_contains_student_facing_files() -> None:
     internal_files = [
         path.relative_to("docs/student").as_posix()
@@ -146,6 +210,7 @@ def test_refresh_rebuilds_both_releases_and_student_archives(tmp_path: Path) -> 
         mac_setup = archive.read("setup_mac.command").decode("utf-8")
         windows_setup = archive.read("setup_windows.ps1").decode("utf-8")
         readme = archive.read("README.zh-CN.md").decode("utf-8")
+        plot_script = archive.read("plot_results.py").decode("utf-8")
     assert "README.zh-CN.md" in names
     assert "generate_signals.py" in names
     assert "run_learning_backtest.py" in names
@@ -170,6 +235,10 @@ def test_refresh_rebuilds_both_releases_and_student_archives(tmp_path: Path) -> 
     assert "conda-unpack" in mac_setup
     assert "conda-unpack" in windows_setup
     assert "data_releases/learning/" in readme
+    assert "daily_attribution.parquet" in readme
+    assert "total_transaction_cost" in readme
+    assert "daily_attribution.parquet" in plot_script
+    assert "Daily trading cost" in plot_script
 
     options = service.environment_options()
     mac = next(item for item in options["platforms"] if item["platform"] == "macos-arm64")
@@ -307,6 +376,31 @@ def test_refresh_rebuilds_when_source_data_is_newer_than_manifest(
     assert first.refreshed is True
     assert second.refreshed is True
     assert build_calls == 2
+
+
+def test_plot_script_draws_the_cost_split_when_the_report_has_attribution(
+    tmp_path: Path,
+) -> None:
+    report = _write_report_with_attribution(tmp_path)
+
+    result, output = _run_plot_script(tmp_path, report)
+
+    assert result.returncode == 0, output
+    assert "Cost & return attribution over the report window" in output
+    assert "commission_cost" in output
+    assert "portfolio_return" in output
+    assert (tmp_path / "equity_metrics.png").exists()
+
+
+def test_plot_script_keeps_working_for_reports_without_attribution(tmp_path: Path) -> None:
+    report = _write_report_with_attribution(tmp_path)
+    (report / "daily_attribution.parquet").unlink()
+
+    result, output = _run_plot_script(tmp_path, report)
+
+    assert result.returncode == 0, output
+    assert "daily_attribution.parquet missing" in output
+    assert (tmp_path / "equity_metrics.png").exists()
 
 
 def test_runner_script_reports_missing_learning_data_before_backtest(tmp_path: Path) -> None:

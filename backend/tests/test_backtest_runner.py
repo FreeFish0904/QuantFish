@@ -1452,6 +1452,23 @@ def test_write_backtest_report_persists_required_artifacts(tmp_path: Path) -> No
     ]
     assert diagnostics["scoring_dates"] == ["2023-01-03", "2023-01-04"]
 
+    # Golden totals straight off the disk: the parquet is the spreadsheet twin of
+    # summary.csv, so the persisted files must reconcile without the in-memory result.
+    summary = pd.read_csv(tmp_path / "report" / "summary.csv").iloc[0]
+    attribution = pd.read_parquet(tmp_path / "report" / "daily_attribution.parquet")
+    assert attribution.columns.tolist() == list(ATTRIBUTION_COLUMNS)
+    assert pd.api.types.is_datetime64_any_dtype(attribution["date"])
+    assert len(attribution) == summary["trading_days"] == 2
+    assert summary["gross_total_return"] == pytest.approx(attribution["gross_return"].sum())
+    assert summary["total_commission_cost"] == pytest.approx(attribution["commission_cost"].sum())
+    assert summary["total_slippage_cost"] == pytest.approx(attribution["slippage_cost"].sum())
+    assert summary["total_stamp_duty_cost"] == pytest.approx(attribution["stamp_duty_cost"].sum())
+    assert summary["total_transaction_cost"] == pytest.approx(attribution["transaction_cost"].sum())
+    assert summary["raw_total_return"] == pytest.approx(attribution["portfolio_return"].sum())
+    assert summary["gross_total_return"] - summary["total_transaction_cost"] == pytest.approx(
+        summary["raw_total_return"]
+    )
+
 
 def test_attribution_frames_are_backward_safe_for_thin_daily_frames() -> None:
     daily = pd.DataFrame({"date": pd.to_datetime(["2023-01-03", "2023-01-04"])})

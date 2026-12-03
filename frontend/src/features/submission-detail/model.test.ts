@@ -513,6 +513,32 @@ describe("toSubmissionDetailModel", () => {
     );
   });
 
+  it("leaves the cost block out for reports that predate it", () => {
+    const model = toSubmissionDetailModel({
+      ...backendDetail,
+      attribution_available: false,
+      artifacts: {
+        ...backendDetail.artifacts,
+        summary: {
+          total_return: 0.184,
+          annual_return: 0.52,
+          sharpe: 1.82,
+          max_drawdown: -0.04,
+          average_turnover: 0.18,
+          win_rate: 0.58,
+          trading_days: 120
+        }
+      }
+    });
+
+    const metrics = model.metricRows.map((row) => row.metric);
+
+    expect(metrics).toContain("Average Turnover");
+    expect(metrics).not.toContain("Gross Return (before cost)");
+    expect(metrics.some((metric) => metric.toLowerCase().includes("cost"))).toBe(false);
+    expect(model.attributionAvailable).toBe(false);
+  });
+
   it("labels active total return as Alpha and beta with metric help keys", () => {
     const summary = backendDetail.artifacts.summary as Record<string, unknown>;
     const model = toSubmissionDetailModel({

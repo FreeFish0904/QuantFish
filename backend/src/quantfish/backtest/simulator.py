@@ -38,6 +38,8 @@ class BacktestResult:
     turnover: pd.DataFrame = field(default_factory=pd.DataFrame)
     group_daily_returns: pd.DataFrame = field(default_factory=pd.DataFrame)
     performance_by_year: pd.DataFrame = field(default_factory=pd.DataFrame)
+    daily_attribution: pd.DataFrame = field(default_factory=pd.DataFrame)
+    daily_exposure: pd.DataFrame = field(default_factory=pd.DataFrame)
     graph_data: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
@@ -237,6 +239,13 @@ def simulate_backtest(
         transaction_cost = (
             turnover * (commission_rate + slippage_rate) + sell_turnover * sell_stamp_duty_rate
         )
+        # Same cost, split by component so a report can show *where* the money went.
+        # ``transaction_cost`` above stays the authoritative sum (identical floating
+        # point expression as before); the components are reported next to it and may
+        # differ from it in the last bit because they are computed separately.
+        commission_cost = turnover * commission_rate
+        slippage_cost = turnover * slippage_rate
+        stamp_duty_cost = sell_turnover * sell_stamp_duty_rate
         long_exposure = float(current_positions[current_positions > 0].sum())
         short_exposure = float(current_positions[current_positions < 0].sum())
         gross_exposure = float(np.abs(current_positions).sum())
@@ -251,6 +260,10 @@ def simulate_backtest(
                 "vwap_to_close_return": vwap_to_close,
                 "long_return": long_return,
                 "short_return": short_return,
+                "gross_return": long_return + short_return,
+                "commission_cost": commission_cost,
+                "slippage_cost": slippage_cost,
+                "stamp_duty_cost": stamp_duty_cost,
                 "transaction_cost": transaction_cost,
                 "portfolio_return": long_return + short_return - transaction_cost,
                 "turnover": turnover,

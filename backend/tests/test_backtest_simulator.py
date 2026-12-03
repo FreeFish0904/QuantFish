@@ -1180,3 +1180,19 @@ def test_simulator_applies_sell_stamp_duty_only_to_sells() -> None:
     daily = result.daily.set_index("date")
     assert daily.loc[pd.Timestamp("2023-01-03"), "transaction_cost"] == pytest.approx(0.003)
     assert daily.loc[pd.Timestamp("2023-01-04"), "transaction_cost"] == pytest.approx(0.0035)
+    # Same numbers, split by component: commission and slippage on both directions,
+    # stamp duty on the sell only, summing to the authoritative ``transaction_cost``.
+    assert daily.loc[pd.Timestamp("2023-01-03"), "commission_cost"] == pytest.approx(0.001)
+    assert daily.loc[pd.Timestamp("2023-01-03"), "slippage_cost"] == pytest.approx(0.002)
+    assert daily.loc[pd.Timestamp("2023-01-03"), "stamp_duty_cost"] == pytest.approx(0.0)
+    assert daily.loc[pd.Timestamp("2023-01-04"), "commission_cost"] == pytest.approx(0.001)
+    assert daily.loc[pd.Timestamp("2023-01-04"), "slippage_cost"] == pytest.approx(0.002)
+    assert daily.loc[pd.Timestamp("2023-01-04"), "stamp_duty_cost"] == pytest.approx(0.0005)
+    cost_columns = ["commission_cost", "slippage_cost", "stamp_duty_cost"]
+    assert (
+        daily.loc[:, cost_columns].sum(axis=1) - daily["transaction_cost"]
+    ).abs().max() == pytest.approx(0.0, abs=1e-12)
+    assert daily.loc[pd.Timestamp("2023-01-04"), "gross_return"] == pytest.approx(
+        daily.loc[pd.Timestamp("2023-01-04"), "long_return"]
+        + daily.loc[pd.Timestamp("2023-01-04"), "short_return"]
+    )

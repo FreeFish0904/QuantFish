@@ -1843,6 +1843,22 @@ export interface components {
             excess_beta?: number | null;
             /** Excess Observations */
             excess_observations?: number | null;
+            /** Gross Total Return */
+            gross_total_return?: number | null;
+            /** Close To Vwap Total Return */
+            close_to_vwap_total_return?: number | null;
+            /** Vwap To Close Total Return */
+            vwap_to_close_total_return?: number | null;
+            /** Total Commission Cost */
+            total_commission_cost?: number | null;
+            /** Total Slippage Cost */
+            total_slippage_cost?: number | null;
+            /** Total Stamp Duty Cost */
+            total_stamp_duty_cost?: number | null;
+            /** Total Transaction Cost */
+            total_transaction_cost?: number | null;
+            /** Annualized Transaction Cost */
+            annualized_transaction_cost?: number | null;
         };
         /** SubmissionOptionsResponse */
         SubmissionOptionsResponse: {

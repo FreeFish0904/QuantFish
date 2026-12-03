@@ -112,6 +112,15 @@ class SubmissionMetrics(_FrozenModel):
     excess_information_ratio: float | None = None
     excess_beta: float | None = None
     excess_observations: int | None = None
+    # Cost & attribution reporting block; raw-portfolio basis, fractions of capital.
+    gross_total_return: float | None = None
+    close_to_vwap_total_return: float | None = None
+    vwap_to_close_total_return: float | None = None
+    total_commission_cost: float | None = None
+    total_slippage_cost: float | None = None
+    total_stamp_duty_cost: float | None = None
+    total_transaction_cost: float | None = None
+    annualized_transaction_cost: float | None = None
 
 
 _DATA_TRACK_LITERAL = Literal[

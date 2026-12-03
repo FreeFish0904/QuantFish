@@ -231,3 +231,48 @@ def test_submission_metrics_leaves_geometric_basis_missing_for_legacy_reports() 
     ):
         assert getattr(metrics, field) is None
         assert metrics.to_dict()[field] is None
+
+
+def test_submission_metrics_exposes_cost_and_attribution_fields() -> None:
+    metrics = SubmissionMetrics.from_summary(
+        {
+            "gross_total_return": 0.42,
+            "close_to_vwap_total_return": 0.30,
+            "vwap_to_close_total_return": 0.12,
+            "total_commission_cost": 0.015,
+            "total_slippage_cost": 0.03,
+            "total_stamp_duty_cost": 0.015,
+            "total_transaction_cost": 0.06,
+            "annualized_transaction_cost": 0.125,
+        }
+    )
+
+    assert metrics.gross_total_return == 0.42
+    assert metrics.close_to_vwap_total_return == 0.30
+    assert metrics.vwap_to_close_total_return == 0.12
+    assert metrics.total_commission_cost == 0.015
+    assert metrics.total_slippage_cost == 0.03
+    assert metrics.total_stamp_duty_cost == 0.015
+    assert metrics.total_transaction_cost == 0.06
+    assert metrics.annualized_transaction_cost == 0.125
+
+    payload = metrics.to_dict()
+    assert payload["gross_total_return"] == 0.42
+    assert payload["total_transaction_cost"] == 0.06
+
+
+def test_submission_metrics_leaves_cost_fields_missing_for_legacy_reports() -> None:
+    metrics = SubmissionMetrics.from_summary({"total_return": 0.1})
+
+    for field in (
+        "gross_total_return",
+        "close_to_vwap_total_return",
+        "vwap_to_close_total_return",
+        "total_commission_cost",
+        "total_slippage_cost",
+        "total_stamp_duty_cost",
+        "total_transaction_cost",
+        "annualized_transaction_cost",
+    ):
+        assert getattr(metrics, field) is None
+        assert metrics.to_dict()[field] is None

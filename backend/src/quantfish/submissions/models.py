@@ -178,6 +178,16 @@ class SubmissionMetrics:
     excess_information_ratio: float | None = None
     excess_beta: float | None = None
     excess_observations: int | None = None
+    # Cost & attribution block (see docs/metrics-definitions.md). All values are
+    # return fractions of capital over the scored window, on the raw portfolio basis.
+    gross_total_return: float | None = None
+    close_to_vwap_total_return: float | None = None
+    vwap_to_close_total_return: float | None = None
+    total_commission_cost: float | None = None
+    total_slippage_cost: float | None = None
+    total_stamp_duty_cost: float | None = None
+    total_transaction_cost: float | None = None
+    annualized_transaction_cost: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -236,6 +246,14 @@ class SubmissionMetrics:
             "excess_information_ratio": self.excess_information_ratio,
             "excess_beta": self.excess_beta,
             "excess_observations": self.excess_observations,
+            "gross_total_return": self.gross_total_return,
+            "close_to_vwap_total_return": self.close_to_vwap_total_return,
+            "vwap_to_close_total_return": self.vwap_to_close_total_return,
+            "total_commission_cost": self.total_commission_cost,
+            "total_slippage_cost": self.total_slippage_cost,
+            "total_stamp_duty_cost": self.total_stamp_duty_cost,
+            "total_transaction_cost": self.total_transaction_cost,
+            "annualized_transaction_cost": self.annualized_transaction_cost,
         }
 
     @classmethod
@@ -306,6 +324,14 @@ class SubmissionMetrics:
             excess_information_ratio=_optional_float(summary.get("excess_information_ratio")),
             excess_beta=_optional_float(summary.get("excess_beta")),
             excess_observations=_optional_int(summary.get("excess_observations")),
+            gross_total_return=_optional_float(summary.get("gross_total_return")),
+            close_to_vwap_total_return=_optional_float(summary.get("close_to_vwap_total_return")),
+            vwap_to_close_total_return=_optional_float(summary.get("vwap_to_close_total_return")),
+            total_commission_cost=_optional_float(summary.get("total_commission_cost")),
+            total_slippage_cost=_optional_float(summary.get("total_slippage_cost")),
+            total_stamp_duty_cost=_optional_float(summary.get("total_stamp_duty_cost")),
+            total_transaction_cost=_optional_float(summary.get("total_transaction_cost")),
+            annualized_transaction_cost=_optional_float(summary.get("annualized_transaction_cost")),
         )
 
 
